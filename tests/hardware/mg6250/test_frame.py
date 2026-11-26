@@ -54,11 +54,14 @@ from paradox.hardware.mg6250.panel import (
     ZONE_IN_ALARM,
     ZONE_STATUS_FIELD,
     Frame,
+    IdentifyReply,
     LogEvent,
     LoginResponse,
     Panel,
     PanelAckHandler,
     build_frame,
+    describe_identify,
+    identify_extra,
     build_log_request,
     build_pw_block,
     build_read_record,
@@ -1626,6 +1629,82 @@ async def test_identify_reply_gives_panel_serial():
     panel = Panel(core)
     assert await panel.initialize_communication("admin") is False  # no login reply
     assert panel.panel_serial == PANEL_SERIAL
+
+
+# The same reply with the model's values kept (they are the same in the
+# legacy 0x72 reply): serial 01020304, extra data bytes 0-8 zeroed
+IDENTIFY_PAYLOAD = bytes.fromhex(
+    "b1006400"
+    "00000000"
+    "01020304"  # family, product, serial (8)
+    "020703"
+    "012503"
+    "000000"  # bootloader, firmware, hardware
+    "02"
+    "05"
+    "c8"
+    "01"
+    "57"  # manufactured, delay, timeout, application, boot enc
+    "28011120"
+    "59"
+    "3f"  # boot date, processor id, checksum id
+    "0200"
+    "0100"  # compatibility, radical compatibility
+    "4d4736323530"
+    "01"
+    "0a"  # "MG6250", extra data type 1, length 10
+    "00000000000000000001"
+)
+
+
+def test_identify_reply_fields():
+    reply = IdentifyReply.parse(IDENTIFY_PAYLOAD)
+    assert (reply.family_id, reply.product_id) == (0xB1, 0x64)
+    assert reply.serial_number[4:] == PANEL_SERIAL
+    assert (reply.firmware.version, reply.firmware.revision) == (0x01, 0x25)
+    assert reply.application_type == 1
+    assert (reply.processor_id, reply.checksum_id) == (0x59, 0x3F)
+    assert (reply.compatibility_id, reply.radical_compatibility_id) == (2, 1)
+    assert reply.production_name == b"MG6250"
+    assert identify_extra(reply) == {"remote_control_pattern": 1}
+    assert describe_identify(reply) == (
+        "MG6250 (family b1, product 64): firmware 1.25 build 3, bootloader 2.07 "
+        "build 3 of 2011-01-28, hardware 0.00 build 0, compatibility 2 / 1, "
+        "remote_control_pattern 1"
+    )
+
+
+def test_identify_extra_ignores_other_types_and_large_values():
+    reply = IdentifyReply.parse(
+        IDENTIFY_PAYLOAD[:-12] + bytes.fromhex("010c") + bytes(9) + b"\x01\x1d\xff"
+    )
+    assert identify_extra(reply) == {"remote_control_pattern": 1}
+    reply.extra_data_type = 2
+    assert identify_extra(reply) == {}
+
+
+async def test_identify_reply_is_decoded_and_logged(caplog):
+    core = AsyncMock()
+    reply = Frame.parse(build_frame(CMD_IDENTIFY, 1, IDENTIFY_PAYLOAD))
+    core.send_wait.side_effect = [reply, None, None]
+    panel = Panel(core)
+    with caplog.at_level("INFO"):
+        await panel.initialize_communication("admin")
+    assert panel.panel_serial == PANEL_SERIAL
+    assert panel.identify.boot_date.year == 0x11
+    assert "firmware 1.25 build 3" in caplog.text
+    assert "01020304" not in caplog.text
+
+
+async def test_short_identify_reply_still_gives_the_serial(caplog):
+    core = AsyncMock()
+    reply = Frame.parse(build_frame(CMD_IDENTIFY, 1, IDENTIFY_PAYLOAD[:20]))
+    core.send_wait.side_effect = [reply, None, None]
+    panel = Panel(core)
+    await panel.initialize_communication("admin")
+    assert panel.panel_serial == PANEL_SERIAL
+    assert panel.identify is None
+    assert "not decoded" in caplog.text
 
 
 async def test_arm_matches_capture():
