@@ -506,7 +506,7 @@ async def test_digiplex_detected_when_initiate_times_out(mocker, fast_digiplex):
 
     # Busy panel: Start again after silence, then login; no logout frame.
     assert tx[:-1] == [INITIATE, DGP_START, DGP_START]
-    assert tx[-1] == ("000008100004130012340000061202a095" + "00" * 19 + "c4")
+    assert tx[-1] == ("000008100004130000001234061202a095" + "00" * 19 + "c4")
     identity = next(
         c.kwargs["panel"]
         for c in detected.call_args_list
