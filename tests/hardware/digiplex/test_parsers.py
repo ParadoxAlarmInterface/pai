@@ -69,7 +69,8 @@ def test_parse_init_response():
     assert v.product_id == "DIGIPLEX_v13"  # product_id byte is 0x00
     assert v.firmware.version == 4
     assert v.firmware.revision == 13
-    assert v.password_hint == b"\x00\x00"
+    assert v.module_id == 0x0000
+    assert v.pc_password == b"\x00\x00"
     assert v.firmware_build == 0xA095
     assert parsed.checksum == RECORDED_INIT_RESPONSE[36:37]
 
@@ -79,7 +80,8 @@ def test_parse_init_response_issue257():
     parsed = parsers.StartCommunicationResponse.parse(RECORDED_INIT_RESPONSE_257)
     v = parsed.fields.value
     assert v.product_id == "DIGIPLEX_v13"
-    assert v.password_hint == b"\x48\x17"
+    assert v.module_id == 0x4817
+    assert v.pc_password == b"\x00\x00"
     assert v.firmware_build == 0xA096
 
 
@@ -111,18 +113,38 @@ def test_parse_read_response():
 
 
 def test_build_login_echoes_init_response():
-    """LOGIN = init response echo with the PC password (BCD) at [8..9].
-    With password 0000 the frame equals the init response itself."""
+    """LOGIN = init response echo with the PC password (BCD) at [10..11].
+    With password 0000 and module ID 0000 the frame equals the passport."""
     login = parsers.build_login(RECORDED_INIT_RESPONSE[:36], b"\x00\x00")
     assert login == RECORDED_INIT_RESPONSE
 
 
 def test_build_login_other_password():
     login = parsers.build_login(RECORDED_INIT_RESPONSE[:36], b"\x48\x17")
-    assert login[8:10] == b"\x48\x17"
-    assert login[:8] == RECORDED_INIT_RESPONSE[:8]
+    assert login[10:12] == b"\x48\x17"
+    assert login[8:10] == RECORDED_INIT_RESPONSE[8:10]  # module ID untouched
+    assert login[:10] == RECORDED_INIT_RESPONSE[:10]
     assert login[36] == sum(login[:36]) % 256
     assert login != RECORDED_INIT_RESPONSE
+
+
+def test_build_login_preserves_module_id():
+    """A non-zero module ID (issue #257 passport) must survive the login.
+
+    The old code put the password in [8..9] and overwrote the module ID; it
+    only worked when both were 0000. A DGP-NE96 with different values rejected
+    that frame (issue #668).
+    """
+    passport = bytearray(RECORDED_INIT_RESPONSE[:36])
+    passport[8:10] = b"\x48\x17"
+    passport[10:12] = b"\x00\x00"
+
+    login = parsers.build_login(bytes(passport), b"\x12\x34")
+
+    assert login[8:10] == b"\x48\x17"  # module ID preserved
+    assert login[10:12] == b"\x12\x34"  # password written here
+    assert login[12:36] == passport[12:36]
+    assert login[36] == sum(login[:36]) % 256
 
 
 def test_parse_login_response():

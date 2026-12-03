@@ -49,7 +49,7 @@ class PanelDGP848(PanelBase):
 
     - The panel ignores InitiateCommunication (0x72) and identifies itself in
       the StartCommunication (0x5F) response. Only ``source_id=0`` is accepted.
-    - Login echoes that response with the PC password (BCD) in bytes [8..9].
+    - Login echoes that response with the PC password (BCD) in bytes [10..11].
     - The panel never broadcasts; status is polled from RAM (READ 0x5x).
     - Only one PC session at a time. After a connection loss the panel keeps
       the session and releases it only after ~15-25 s of absolute line silence
@@ -219,7 +219,8 @@ class PanelDGP848(PanelBase):
 
     async def initialize_communication(self, password) -> bool:
         """Digiplex login: echo the init response with the PC password (BCD)
-        in bytes [8..9]. Verified live - no installer code is needed."""
+        in bytes [10..11]. Bytes [8..9] carry the panel module ID and are
+        copied unchanged. Verified live - no installer code is needed."""
         if not self.init_response_raw:
             logger.error("Digiplex login impossible: no StartCommunication response")
             return False

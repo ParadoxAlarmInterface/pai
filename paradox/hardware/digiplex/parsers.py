@@ -12,7 +12,8 @@ Differences from the EVO family:
   ``source_id=0``; ``InitiateCommunication`` (0x72) is ignored silently.
   This is why upstream PAI cannot talk to Digiplex panels (issue #257).
 - Login is done by echoing the StartCommunication response back with the PC
-  password (BCD) in bytes [8..9] and a recalculated checksum.
+  password (BCD) in bytes [10..11] and a recalculated checksum. Bytes [8..9]
+  hold the panel's module ID and are copied unchanged.
 - The panel never broadcasts: status is obtained by polling RAM (READ 0x5x).
 """
 
@@ -58,8 +59,8 @@ StartCommunicationResponse = Struct(
             "product_id" / ProductIdEnum,  # [4] -> DIGIPLEX_v13 (0) on DGP-848
             "firmware" / Struct("version" / HexInt, "revision" / HexInt),  # [5..6]
             "_not_used0" / Padding(1),  # [7]
-            "password_hint" / Bytes(2),  # [8..9] BCD PC password hint
-            "_not_used1" / Padding(2),  # [10..11]
+            "module_id" / Int16ub,  # [8..9] module ID, echoed in the login
+            "pc_password" / Bytes(2),  # [10..11] written by PAI in the login
             "winload_type_id" / Int8ub,  # [12]
             "memmap_ver" / HexInt,  # [13]
             "event_list_ver" / HexInt,  # [14]
@@ -276,8 +277,13 @@ def build_read_ram(address: int, count: int = 32, bus_address: int = 0) -> bytes
 
 def build_login(init_response_raw: bytes, password: bytes) -> bytes:
     """Build the LOGIN frame: echo of the init response with the PC password
-    (BCD, 2 bytes) in [8..9] and a recalculated checksum."""
+    (BCD, 2 bytes) in [10..11] and a recalculated checksum.
+
+    [8..9] is the panel's module ID and is copied unchanged from the passport.
+    The older driver wrote the password there instead; that only worked on
+    panels whose module ID and PC password were both 0000.
+    """
     login = bytearray(init_response_raw[:36])
-    login[8] = password[0]
-    login[9] = password[1]
+    login[10] = password[0]
+    login[11] = password[1]
     return bytes(login) + calculate_checksum(bytes(login))

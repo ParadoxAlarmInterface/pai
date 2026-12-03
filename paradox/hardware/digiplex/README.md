@@ -18,7 +18,8 @@ The family differs from EVO in ways that make the generic panel code unusable:
   (`product_id=0` → `DIGIPLEX_v13`), which the generic `Panel.parse_message`
   rejects (`message[4] > 0`).
 - Login is done by **echoing that response** with the PC password (BCD) in bytes
-  `[8..9]` and a recalculated checksum. No installer code is required.
+  `[10..11]` and a recalculated checksum. Bytes `[8..9]` hold the panel's module
+  ID and are copied unchanged. No installer code is required.
 - Frames are fixed 37 bytes (36 payload + checksum), never variable length.
 - The panel never broadcasts anything; status must be polled from RAM (`READ 0x5x`).
 - Only one PC session is allowed. After a connection loss the panel keeps the
