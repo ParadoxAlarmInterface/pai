@@ -202,11 +202,13 @@ class PushbulletTextInterface(AsyncConfiguredTextInterface):
     def stop(self):
         """Stops the Pushbullet interface"""
         super().stop()
-        if self.pb_ws is not None:
-            self.pb_ws.stop()
+        client, self.pb_ws = self.pb_ws, None
+        if client is not None:
+            client.stop()
 
     def send_message(self, message: str, level: EventLevel):
-        if self.pb_ws is not None:
-            self.pb_ws.send_message(message)
+        client = self.pb_ws
+        if client is not None:
+            client.send_message(message)
         else:
             logger.warning("Pushbullet not available when sending message")

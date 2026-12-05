@@ -126,11 +126,12 @@ async def test_stopping_during_connect_closes_late_connection(pushbullet, mocker
         ps.pub.unsubscribe(interface.handle_notify, ps.PREFIX + "notifications")
 
 
-async def test_sending_does_not_block_event_loop(pushbullet):
+async def test_sending_does_not_block_event_loop_or_send_after_stop(pushbullet, caplog):
     started = threading.Event()
     release = threading.Event()
     interface = pushbullet.PushbulletTextInterface(None)
     interface.pb_ws = mock.Mock()
+    client = interface.pb_ws
 
     def send(message):
         started.set()
@@ -145,6 +146,12 @@ async def test_sending_does_not_block_event_loop(pushbullet):
     try:
         assert await asyncio.get_running_loop().run_in_executor(None, started.wait, 2)
         assert not task.done()
+        queued = asyncio.create_task(interface.handle_notify(notification))
+        await asyncio.sleep(0)
+        interface.stop()
     finally:
         release.set()
         await task
+    await queued
+    client.send_message.assert_called_once_with("alarm")
+    assert "Pushbullet not available" in caplog.text
