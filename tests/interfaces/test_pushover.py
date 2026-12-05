@@ -109,9 +109,10 @@ def test_rejected_user_is_suppressed_but_other_users_continue(
     ]
     assert "invalid user" in caplog.text
     assert "request=id" in caplog.text
+    assert "message=alarm, level=WARN, device=tablet" in caplog.text
 
 
-def test_invalid_token_and_quota_limit_requests(interface, api, mocker):
+def test_invalid_token_and_quota_limit_requests(interface, api, mocker, caplog):
     connection, response = api
     mocker.patch.object(pushover.cfg, "PUSHOVER_KEY", "token")
     clock = mocker.patch.object(pushover.time, "monotonic", return_value=100)
@@ -120,8 +121,9 @@ def test_invalid_token_and_quota_limit_requests(interface, api, mocker):
     response.read.return_value = b'{"status":0,"errors":["quota exceeded"]}'
 
     interface._send_pushover_message("user", "alarm", EventLevel.WARN)
-    interface._send_pushover_message("other", "alarm", EventLevel.WARN)
+    interface._send_pushover_message("other", "alarm", EventLevel.WARN, "phone")
     assert connection.request.call_count == 1
+    assert "message=alarm, level=WARN, device=phone" in caplog.text
 
     clock.return_value = 400
     response.status = 400

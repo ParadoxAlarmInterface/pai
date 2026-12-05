@@ -288,7 +288,7 @@ class Config:
         ],
         # Rejected credentials are skipped until changed or PAI restarts.
         # Quota errors pause sends for 5 minutes; network/server errors pause for 5 seconds.
-        # Notifications received during a pause are logged and not queued.
+        # Send attempts during a pause are logged and skipped.
         "PUSHOVER_IGNORE_EVENTS": [],  # List of tuples or regexp matching "type,label,property=value,property2=value" eg. [(major, minor), "zone:HOME:entry_delay=True", ...]
         "PUSHOVER_ALLOW_EVENTS": [],  # Same as before but as a white list. Default is use EVENT_FILTERS
         "PUSHOVER_EVENT_FILTERS": [  # list of tags, property changes to include or exclude. See event.py for tag list

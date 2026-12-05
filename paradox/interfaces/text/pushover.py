@@ -74,10 +74,22 @@ class PushoverTextInterface(ConfiguredAbstractTextInterface):
     def _send_pushover_message(self, user_key, message, level, device=None):
         token = cfg.PUSHOVER_KEY
         if token in self._invalid_tokens or (token, user_key) in self._invalid_users:
-            logger.warning("Pushover notification skipped: credentials were rejected")
+            logger.warning(
+                "Pushover notification skipped: credentials were rejected; "
+                "message=%s, level=%s, device=%s",
+                message,
+                level,
+                device or "all",
+            )
             return
         if time.monotonic() < self._retry_after:
-            logger.warning("Pushover notification skipped during API cooldown")
+            logger.warning(
+                "Pushover notification skipped during API cooldown: "
+                "message=%s, level=%s, device=%s",
+                message,
+                level,
+                device or "all",
+            )
             return
 
         params = {
