@@ -281,8 +281,13 @@ class Config:
         "PUSHOVER_ENABLE": False,
         "PUSHOVER_KEY": "",  # Application token for Pushover
         "PUSHOVER_BROADCAST_KEYS": [  # Pushover user or group keys to broadcast notifications to
-            #    {'user_key':'<user_key>', 'devices': '*'}                # value can be '*' or comma separated list of device names
+            # {'user_key': '<user_key>'},  # omit devices to notify all devices or a group once
+            # {'user_key': '<user_key>', 'devices': 'phone,tablet'},  # one notification per device
+            # '*' is also supported to notify all devices
         ],
+        # Rejected credentials are skipped until changed or PAI restarts.
+        # Quota errors pause sends for 5 minutes; network/server errors pause for 5 seconds.
+        # Notifications received during a pause are logged and not queued.
         "PUSHOVER_IGNORE_EVENTS": [],  # List of tuples or regexp matching "type,label,property=value,property2=value" eg. [(major, minor), "zone:HOME:entry_delay=True", ...]
         "PUSHOVER_ALLOW_EVENTS": [],  # Same as before but as a white list. Default is use EVENT_FILTERS
         "PUSHOVER_EVENT_FILTERS": [  # list of tags, property changes to include or exclude. See event.py for tag list
