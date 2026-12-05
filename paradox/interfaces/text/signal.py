@@ -9,13 +9,13 @@ from paradox.event import EventLevel, Notification
 
 # Signal interface.
 # Only exposes critical status changes and accepts commands
-from paradox.interfaces.text.core import ConfiguredAbstractTextInterface
+from paradox.interfaces.text.core import AsyncConfiguredTextInterface
 from paradox.lib import ps
 
 logger = logging.getLogger("PAI").getChild(__name__)
 
 
-class SignalTextInterface(ConfiguredAbstractTextInterface):
+class SignalTextInterface(AsyncConfiguredTextInterface):
     """Interface Class using Signal"""
 
     def __init__(self, alarm):
@@ -32,6 +32,7 @@ class SignalTextInterface(ConfiguredAbstractTextInterface):
 
     def stop(self):
         """Stops the Signal Interface Thread"""
+        self.signal = None
         if self.glib_loop is not None:
             self.glib_loop.quit()
 
@@ -53,12 +54,13 @@ class SignalTextInterface(ConfiguredAbstractTextInterface):
         asyncio.get_running_loop().run_in_executor(None, self.glib_loop.run)
 
     def send_message(self, message: str, level: EventLevel):
-        if self.signal is None:
+        signal = self.signal
+        if signal is None:
             logger.warning("Signal not available when sending message")
             return
 
         try:
-            self.signal.sendMessage(str(message), [], cfg.SIGNAL_CONTACTS)
+            signal.sendMessage(str(message), [], cfg.SIGNAL_CONTACTS)
         except Exception:
             logger.exception("Signal send message")
 
