@@ -236,6 +236,22 @@ async def test_entry_mode_is_abandoned_when_no_prompt_arrives(gsm_interface):
 
 
 @pytest.mark.asyncio
+async def test_entry_mode_is_abandoned_when_prompt_times_out(gsm_interface):
+    comm = gsm_interface.port
+
+    with mock.patch.object(comm._protocol, "transport") as transport, mock.patch.object(
+        comm, "read", new_callable=mock.AsyncMock, side_effect=asyncio.TimeoutError
+    ):
+        with pytest.raises(asyncio.TimeoutError):
+            await gsm_interface._send_sms("+1", "Alarm!")
+
+    assert [call.args[0] for call in transport.write.call_args_list] == [
+        b'AT+CMGS="+1"\r\n',
+        b"\x1b",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_unsolicited_lines_do_not_satisfy_a_pending_command(gsm_interface):
     """An SMS arriving mid-send must not be mistaken for the modem's reply."""
     comm = gsm_interface.port

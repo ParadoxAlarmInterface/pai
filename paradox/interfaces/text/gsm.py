@@ -247,15 +247,13 @@ class GSMTextInterface(ConfiguredAbstractTextInterface):
             logger.debug("I->M: %s", destination)
             self.port.clear()
             self.port.write(b'AT+CMGS="%b"' % destination.encode())
-            prompt = await self.port.read(expect_prompt=True)
-
-            if prompt != PROMPT:
-                # The modem may still be in entry mode; ESC leaves it cleanly
-                # rather than letting the next command become SMS text.
-                self.port.write_raw(ESC)
-                raise ValueError(f"Modem did not ask for an SMS body: {prompt!r}")
-
             try:
+                prompt = await self.port.read(expect_prompt=True)
+                if prompt != PROMPT:
+                    # The modem may still be in entry mode.
+                    self.port.write_raw(ESC)
+                    raise ValueError(f"Modem did not ask for an SMS body: {prompt!r}")
+
                 self.port.write_raw(message.encode() + CTRL_Z)
                 result = await self._read_final_result(SMS_SEND_TIMEOUT)
             except asyncio.TimeoutError:
