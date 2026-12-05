@@ -53,7 +53,9 @@ class PushoverTextInterface(ConfiguredAbstractTextInterface):
     async def _send_async(self, message, level):
         async with self._send_lock:
             try:
-                await asyncio.to_thread(self.send_message, message, level)
+                await asyncio.get_running_loop().run_in_executor(
+                    None, self.send_message, message, level
+                )
             except Exception:
                 logger.exception("Error sending Pushover notification")
 

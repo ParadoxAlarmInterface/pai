@@ -185,7 +185,7 @@ async def test_sending_does_not_block_event_loop_and_is_serialized(interface, mo
 
     first_task = asyncio.create_task(interface.handle_notify(notification))
     try:
-        assert await asyncio.to_thread(started.wait, 2)
+        assert await asyncio.get_running_loop().run_in_executor(None, started.wait, 2)
         second_task = asyncio.create_task(interface.handle_notify(second))
         await asyncio.sleep(0)
         assert sends == ["first"]
