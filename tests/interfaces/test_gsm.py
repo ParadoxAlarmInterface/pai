@@ -22,10 +22,13 @@ async def connected_gsm_connection():
         asyncio.get_event_loop().call_soon(protocol.connection_made, transport)
         return (transport, protocol)
 
-    with mock.patch("os.access", return_value=True), mock.patch(
-        "serial_asyncio.create_serial_connection",
-        new_callable=mock.AsyncMock,
-        side_effect=mocked_create_serial_connection,
+    with (
+        mock.patch("os.access", return_value=True),
+        mock.patch(
+            "serial_asyncio.create_serial_connection",
+            new_callable=mock.AsyncMock,
+            side_effect=mocked_create_serial_connection,
+        ),
     ):
         assert await comm.connect()
 
@@ -152,9 +155,12 @@ async def test_send_message_is_synchronous(gsm_interface):
 
 @pytest.mark.asyncio
 async def test_send_message_schedules_a_send_to_every_contact(gsm_interface):
-    with mock.patch.object(cfg, "GSM_CONTACTS", ["+1", "+2"]), mock.patch.object(
-        gsm_interface, "_send_sms", new_callable=mock.AsyncMock
-    ) as send_sms:
+    with (
+        mock.patch.object(cfg, "GSM_CONTACTS", ["+1", "+2"]),
+        mock.patch.object(
+            gsm_interface, "_send_sms", new_callable=mock.AsyncMock
+        ) as send_sms,
+    ):
         gsm_interface.send_message("Alarm!", EventLevel.INFO)
         await settle()
 
@@ -233,6 +239,25 @@ async def test_entry_mode_is_abandoned_when_no_prompt_arrives(gsm_interface):
 
     # ESC, so the next command is not swallowed as SMS text.
     transport.write.assert_called_once_with(b"\x1b")
+
+
+@pytest.mark.asyncio
+async def test_entry_mode_is_abandoned_when_prompt_times_out(gsm_interface):
+    comm = gsm_interface.port
+
+    with (
+        mock.patch.object(comm._protocol, "transport") as transport,
+        mock.patch.object(
+            comm, "read", new_callable=mock.AsyncMock, side_effect=asyncio.TimeoutError
+        ),
+    ):
+        with pytest.raises(asyncio.TimeoutError):
+            await gsm_interface._send_sms("+1", "Alarm!")
+
+    assert [call.args[0] for call in transport.write.call_args_list] == [
+        b'AT+CMGS="+1"\r\n',
+        b"\x1b",
+    ]
 
 
 @pytest.mark.asyncio
@@ -326,8 +351,9 @@ async def test_run_reconnects_after_the_modem_drops(gsm_interface):
         gsm_interface.port.connected = True
         return True
 
-    with mock.patch.object(gsm, "MODEM_POLL_INTERVAL", 0), mock.patch.object(
-        gsm_interface, "connect", side_effect=fake_connect
+    with (
+        mock.patch.object(gsm, "MODEM_POLL_INTERVAL", 0),
+        mock.patch.object(gsm_interface, "connect", side_effect=fake_connect),
     ):
         task = asyncio.ensure_future(gsm_interface.run())
         try:
@@ -340,9 +366,7 @@ async def test_run_reconnects_after_the_modem_drops(gsm_interface):
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
             ps.pub.unsubscribe(gsm_interface.handle_panel_event, ps.PREFIX + "events")
-            ps.pub.unsubscribe(
-                gsm_interface.handle_notify, ps.PREFIX + "notifications"
-            )
+            ps.pub.unsubscribe(gsm_interface.handle_notify, ps.PREFIX + "notifications")
 
     assert connects, "run() never reconnected after the port dropped"
 
@@ -352,11 +376,12 @@ async def test_connect_closes_the_previous_port(gsm_interface):
     """A failed retry used to leak the previous connection object."""
     old = gsm_interface.port
 
-    with mock.patch.object(
-        old, "close", new_callable=mock.AsyncMock
-    ) as close, mock.patch.object(
-        gsm.GsmSerialConnection, "connect", new_callable=mock.AsyncMock
-    ) as connect:
+    with (
+        mock.patch.object(old, "close", new_callable=mock.AsyncMock) as close,
+        mock.patch.object(
+            gsm.GsmSerialConnection, "connect", new_callable=mock.AsyncMock
+        ) as connect,
+    ):
         connect.return_value = False
         assert await gsm_interface.connect() is False
 
@@ -367,8 +392,9 @@ async def test_connect_closes_the_previous_port(gsm_interface):
 async def test_stop_cancels_in_flight_sends(gsm_interface):
     comm = gsm_interface.port
 
-    with mock.patch.object(comm._protocol, "transport"), mock.patch.object(
-        cfg, "GSM_CONTACTS", ["+1"]
+    with (
+        mock.patch.object(comm._protocol, "transport"),
+        mock.patch.object(cfg, "GSM_CONTACTS", ["+1"]),
     ):
         gsm_interface.send_message("Alarm!", EventLevel.INFO)
         await settle()
