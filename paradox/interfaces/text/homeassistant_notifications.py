@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 
@@ -33,6 +34,24 @@ class HomeAssistantNotificationsTextInterface(ConfiguredAbstractTextInterface):
             logger.error(
                 f'"SUPERVISOR_TOKEN" environment variable must be set to use {__class__.__name__}'
             )
+        self._send_lock = asyncio.Lock()
+
+    async def handle_notify(self, notification):
+        if self.notification_filter(notification):
+            await self._send_async(notification.message, notification.level)
+
+    async def handle_panel_event(self, event):
+        if self.event_filter.match(event):
+            await self._send_async(event.message, event.level)
+
+    async def _send_async(self, message, level):
+        async with self._send_lock:
+            try:
+                await asyncio.get_running_loop().run_in_executor(
+                    None, self.send_message, message, level
+                )
+            except Exception:
+                logger.exception("Error sending Home Assistant notification")
 
     def send_message(self, message: str, level: EventLevel):
         if not self.token:
@@ -67,11 +86,15 @@ class HomeAssistantNotificationsTextInterface(ConfiguredAbstractTextInterface):
                 }
             )
 
-        payload = {"message": message, "title": "Paradox", "data": data}
+        payload = {
+            "message": message,
+            "title": cfg.HOMEASSISTANT_NOTIFICATIONS_TITLE,
+            "data": data,
+        }
 
         headers = {"Authorization": f"Bearer {self.token}"}
 
-        res = requests.post(url, json=payload, headers=headers)
+        res = requests.post(url, json=payload, headers=headers, timeout=10)
         if res.status_code == 200:
             logger.info(f"Notification sent: {message}, level={level}")
         else:

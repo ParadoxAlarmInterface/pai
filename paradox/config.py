@@ -245,6 +245,7 @@ class Config:
         "HOMEASSISTANT_NOTIFICATIONS_ENABLE": False,
         "HOMEASSISTANT_NOTIFICATIONS_API_URL": "http://supervisor/core/api/services/:domain/:service",
         "HOMEASSISTANT_NOTIFICATIONS_API_TOKEN": "",  # Authentication token used for Home Assistant if not using Supervisor
+        "HOMEASSISTANT_NOTIFICATIONS_TITLE": "Paradox",  # Title shown on notifications
         "HOMEASSISTANT_NOTIFICATIONS_LOVELACE_URI": "",  # URI to open when notification is clicked
         "HOMEASSISTANT_NOTIFICATIONS_NOTIFIER_NAME": "notify",
         "HOMEASSISTANT_NOTIFICATIONS_MIN_EVENT_LEVEL": (
