@@ -113,6 +113,12 @@ class PushoverTextInterface(ConfiguredAbstractTextInterface):
             logger.exception("Failed to contact Pushover")
             return
 
+        if self._handle_response(status, reason, body, token, user_key):
+            logger.info(
+                f"Notification sent: {message}, level={level}, device={device if device else 'all'}"
+            )
+
+    def _handle_response(self, status, reason, body, token, user_key):
         try:
             result = json.loads(body)
             if not isinstance(result, dict):
@@ -123,25 +129,24 @@ class PushoverTextInterface(ConfiguredAbstractTextInterface):
                 self._retry_after = time.monotonic() + 300
             elif status < 400 or status >= 500:
                 self._retry_after = time.monotonic() + 5
-            return
+            return False
 
-        if status != 200 or result.get("status") != 1:
-            logger.error(
-                "Pushover rejected notification: HTTP %s %s, errors=%s, request=%s",
-                status,
-                reason,
-                result.get("errors"),
-                result.get("request"),
-            )
-            if status == 429:
-                self._retry_after = time.monotonic() + 300
-            elif status < 400 and status != 200 or status >= 500:
-                self._retry_after = time.monotonic() + 5
-            elif result.get("token") == "invalid":
-                self._invalid_tokens.add(token)
-            elif result.get("user") == "invalid":
-                self._invalid_users.add((token, user_key))
-        else:
-            logger.info(
-                f"Notification sent: {message}, level={level}, device={device if device else 'all'}"
-            )
+        if status == 200 and result.get("status") == 1:
+            return True
+
+        logger.error(
+            "Pushover rejected notification: HTTP %s %s, errors=%s, request=%s",
+            status,
+            reason,
+            result.get("errors"),
+            result.get("request"),
+        )
+        if status == 429:
+            self._retry_after = time.monotonic() + 300
+        elif status < 400 and status != 200 or status >= 500:
+            self._retry_after = time.monotonic() + 5
+        elif result.get("token") == "invalid":
+            self._invalid_tokens.add(token)
+        elif result.get("user") == "invalid":
+            self._invalid_users.add((token, user_key))
+        return False
