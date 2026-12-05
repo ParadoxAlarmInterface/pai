@@ -16,7 +16,7 @@ class DummyInterface(AbstractTextInterface):
         event_filter = EventTagFilter(
             queries=cfg.DUMMY_EVENT_FILTERS, min_level=min_level
         )
-        super().__init__(alarm, event_filter=event_filter)
+        super().__init__(alarm, event_filter=event_filter, min_level=min_level)
 
     def handle_notify(self, notification: Notification):
         if self.notification_filter(notification):
