@@ -280,6 +280,7 @@ class Config:
         # Pushover
         "PUSHOVER_ENABLE": False,
         "PUSHOVER_KEY": "",  # Application token for Pushover
+        "PUSHOVER_TITLE": "Alarm",  # Title shown on Pushover notifications
         "PUSHOVER_BROADCAST_KEYS": [  # Pushover user or group keys to broadcast notifications to
             # {'user_key': '<user_key>'},  # omit devices to notify all devices or a group once
             # {'user_key': '<user_key>', 'devices': 'phone,tablet'},  # one notification per device

@@ -85,7 +85,7 @@ class PushoverTextInterface(ConfiguredAbstractTextInterface):
             "user": user_key,
             "message": message,
             "priority": _level_2_priority.get(level, 0),
-            "title": "Alarm",
+            "title": cfg.PUSHOVER_TITLE,
         }
         if device:
             params["device"] = device

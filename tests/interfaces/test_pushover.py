@@ -8,6 +8,7 @@ from urllib.parse import parse_qs
 
 import pytest
 
+from paradox.config import Config
 from paradox.event import EventLevel
 from paradox.interfaces.text import pushover
 
@@ -52,10 +53,29 @@ def test_devices_and_emergency_parameters(interface, api, mocker):
         and payload["expire"] == ["10800"]
         for payload in payloads
     )
+    assert all(payload["title"] == ["Alarm"] for payload in payloads)
     assert connection.close.call_count == 3
     pushover.http.client.HTTPSConnection.assert_called_with(
         "api.pushover.net", timeout=10
     )
+
+
+def test_configured_title_is_sent(interface, api, mocker, monkeypatch):
+    connection, _ = api
+    config = Config()
+    monkeypatch.setattr(config, "_find_config", lambda loc=None: None)
+    monkeypatch.setattr(
+        config, "_read_config", lambda: {"PUSHOVER_TITLE": "Home \U0001f3e0"}
+    )
+    monkeypatch.delenv("PAI_PUSHOVER_TITLE", raising=False)
+    config.load()
+    mocker.patch.object(pushover, "cfg", config)
+
+    interface._send_pushover_message("user", "alarm", EventLevel.WARN)
+
+    assert parse_qs(connection.request.call_args.args[2])["title"] == [
+        "Home \U0001f3e0"
+    ]
 
 
 def test_rejected_user_is_suppressed_but_other_users_continue(
