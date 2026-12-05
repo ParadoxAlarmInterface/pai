@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import threading
 import time
 
 from pushbullet import Pushbullet
@@ -10,7 +11,7 @@ from ws4py.manager import WebSocketManager
 from paradox.config import config as cfg
 from paradox.event import EventLevel, Notification
 from paradox.interfaces.text.core import (
-    ConfiguredAbstractTextInterface,
+    AsyncConfiguredTextInterface,
     strip_command_prefix,
 )
 from paradox.lib import ps
@@ -29,6 +30,7 @@ class PushBulletWSClient(WebSocketBaseClient):
         super().__init__(url)
 
         self.pb = Pushbullet(cfg.PUSHBULLET_KEY)
+        self._api_lock = threading.Lock()
         self.manager = WebSocketManager()
         self.interface = interface
 
@@ -39,8 +41,10 @@ class PushBulletWSClient(WebSocketBaseClient):
                 self.device = device
                 break
         else:
-            logger.exception("Device not found. Creating 'pai' device")
-            self.device = self.pb.new_device(nickname="pai", icon="system")
+            logger.warning("Device not found. Creating Pushbullet device")
+            self.device = self.pb.new_device(
+                nickname=cfg.PUSHBULLET_DEVICE, icon="system"
+            )
 
     def stop(self):
         self.terminate()
@@ -71,13 +75,17 @@ class PushBulletWSClient(WebSocketBaseClient):
 
         if message["type"] == "tickle" and message["subtype"] == "push":
             now = time.time()
-            pushes = self.pb.get_pushes(
-                modified_after=int(now) - 20, limit=1, filter_inactive=True
-            )
+            with self._api_lock:
+                pushes = self.pb.get_pushes(
+                    modified_after=int(now) - 20, limit=1, filter_inactive=True
+                )
             for p in pushes:
 
                 # Ignore messages send by us
-                if p.get("direction") == "self" and p.get("title") == "pai":
+                if (
+                    p.get("direction") == "self"
+                    and p.get("title") == cfg.PUSHBULLET_DEVICE
+                ):
                     # logger.debug('Ignoring message sent')
                     continue
 
@@ -132,18 +140,20 @@ class PushBulletWSClient(WebSocketBaseClient):
         if not isinstance(dstchat, list):
             dstchat = [dstchat]
         # Push to self
-        self.device.push_note(cfg.PUSHBULLET_DEVICE, msg)
+        with self._api_lock:
+            self.device.push_note(cfg.PUSHBULLET_DEVICE, msg)
 
         for chat in dstchat:
             if chat.email in cfg.PUSHBULLET_CONTACTS:
                 try:
-                    self.pb.push_note(cfg.PUSHBULLET_DEVICE, msg, chat=chat)
+                    with self._api_lock:
+                        self.pb.push_note(cfg.PUSHBULLET_DEVICE, msg, chat=chat)
                 except Exception:
                     logger.exception("Sending message")
                     time.sleep(5)
 
 
-class PushbulletTextInterface(ConfiguredAbstractTextInterface):
+class PushbulletTextInterface(AsyncConfiguredTextInterface):
     """Interface Class using Pushbullet"""
 
     def __init__(self, alarm):
@@ -159,16 +169,35 @@ class PushbulletTextInterface(ConfiguredAbstractTextInterface):
 
     async def run(self):
         await super().run()
-        try:
-            self.pb_ws = PushBulletWSClient(
-                self,
-                f"wss://stream.pushbullet.com/websocket/{cfg.PUSHBULLET_KEY}",
-            )
-            self.pb_ws.connect()
-        except Exception:
-            logger.exception("Could not connect to Pushbullet service")
+        async with self._send_lock:
+            future = asyncio.get_running_loop().run_in_executor(None, self._connect)
+            try:
+                self.pb_ws = await asyncio.shield(future)
+            except asyncio.CancelledError:
+                future.add_done_callback(self._close_pending_connection)
+                raise
+            except Exception:
+                logger.exception("Could not connect to Pushbullet service")
 
         logger.info("Pushbullet Interface Started")
+
+    def _connect(self):
+        client = PushBulletWSClient(
+            self, f"wss://stream.pushbullet.com/websocket/{cfg.PUSHBULLET_KEY}"
+        )
+        try:
+            client.connect()
+        except Exception:
+            client.stop()
+            raise
+        return client
+
+    @staticmethod
+    def _close_pending_connection(future):
+        try:
+            future.result().stop()
+        except Exception:
+            logger.exception("Could not close pending Pushbullet connection")
 
     def stop(self):
         """Stops the Pushbullet interface"""
@@ -179,3 +208,5 @@ class PushbulletTextInterface(ConfiguredAbstractTextInterface):
     def send_message(self, message: str, level: EventLevel):
         if self.pb_ws is not None:
             self.pb_ws.send_message(message)
+        else:
+            logger.warning("Pushbullet not available when sending message")
