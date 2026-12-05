@@ -103,4 +103,7 @@ async def test_request_timeout_is_logged(interface, mocker, caplog):
 
     await interface.handle_notify(notification)
 
-    assert "Error sending Home Assistant notification" in caplog.text
+    assert (
+        "Error sending notification from HomeAssistantNotificationsTextInterface"
+        in caplog.text
+    )
