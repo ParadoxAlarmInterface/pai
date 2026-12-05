@@ -5,12 +5,12 @@ import requests
 
 from paradox.config import config as cfg
 from paradox.event import EventLevel
-from paradox.interfaces.text.core import ConfiguredAbstractTextInterface
+from paradox.interfaces.text.core import AsyncConfiguredTextInterface
 
 logger = logging.getLogger("PAI").getChild(__name__)
 
 
-class HomeAssistantNotificationsTextInterface(ConfiguredAbstractTextInterface):
+class HomeAssistantNotificationsTextInterface(AsyncConfiguredTextInterface):
     """Interface Class using Home Assistant"""
 
     def __init__(self, alarm):
@@ -67,11 +67,15 @@ class HomeAssistantNotificationsTextInterface(ConfiguredAbstractTextInterface):
                 }
             )
 
-        payload = {"message": message, "title": "Paradox", "data": data}
+        payload = {
+            "message": message,
+            "title": cfg.HOMEASSISTANT_NOTIFICATIONS_TITLE,
+            "data": data,
+        }
 
         headers = {"Authorization": f"Bearer {self.token}"}
 
-        res = requests.post(url, json=payload, headers=headers)
+        res = requests.post(url, json=payload, headers=headers, timeout=10)
         if res.status_code == 200:
             logger.info(f"Notification sent: {message}, level={level}")
         else:

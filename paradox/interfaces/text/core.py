@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from paradox.config import config as cfg
@@ -143,3 +144,26 @@ class ConfiguredAbstractTextInterface(AbstractTextInterface):
             event_filter = EventTagFilter(EVENT_FILTERS, min_level)
 
         super().__init__(alarm, event_filter=event_filter, min_level=min_level)
+
+
+class AsyncConfiguredTextInterface(ConfiguredAbstractTextInterface):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._send_lock = asyncio.Lock()
+
+    async def handle_notify(self, notification):
+        if self.notification_filter(notification):
+            await self._send_async(notification.message, notification.level)
+
+    async def handle_panel_event(self, event):
+        if self.event_filter.match(event):
+            await self._send_async(event.message, event.level)
+
+    async def _send_async(self, message, level):
+        async with self._send_lock:
+            try:
+                await asyncio.get_running_loop().run_in_executor(
+                    None, self.send_message, message, level
+                )
+            except Exception:
+                logger.exception("Error sending notification from %s", self.name)

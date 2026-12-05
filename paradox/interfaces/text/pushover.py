@@ -1,4 +1,3 @@
-import asyncio
 from contextlib import closing
 import http.client
 import json
@@ -10,7 +9,7 @@ import urllib
 
 from paradox.config import config as cfg
 from paradox.event import EventLevel
-from paradox.interfaces.text.core import ConfiguredAbstractTextInterface
+from paradox.interfaces.text.core import AsyncConfiguredTextInterface
 
 logger = logging.getLogger("PAI").getChild(__name__)
 
@@ -24,7 +23,7 @@ _level_2_priority = {
 }
 
 
-class PushoverTextInterface(ConfiguredAbstractTextInterface):
+class PushoverTextInterface(AsyncConfiguredTextInterface):
     """Interface Class using Pushover"""
 
     def __init__(self, alarm):
@@ -36,28 +35,10 @@ class PushoverTextInterface(ConfiguredAbstractTextInterface):
             cfg.PUSHOVER_MIN_EVENT_LEVEL,
         )
 
-        self._send_lock = asyncio.Lock()
         self._thread_lock = threading.Lock()
         self._invalid_tokens = set()
         self._invalid_users = set()
         self._retry_after = 0
-
-    async def handle_notify(self, notification):
-        if self.notification_filter(notification):
-            await self._send_async(notification.message, notification.level)
-
-    async def handle_panel_event(self, event):
-        if self.event_filter.match(event):
-            await self._send_async(event.message, event.level)
-
-    async def _send_async(self, message, level):
-        async with self._send_lock:
-            try:
-                await asyncio.get_running_loop().run_in_executor(
-                    None, self.send_message, message, level
-                )
-            except Exception:
-                logger.exception("Error sending Pushover notification")
 
     def send_message(self, message: str, level: EventLevel):
         with self._thread_lock:
