@@ -123,6 +123,103 @@ Frame = Struct(
     "checksum" / Checksum(Bytes(CHECKSUM_LEN), crc16_modbus, this.fields.data),
 )
 
+# Payload of the first identify reply (session 1). This is BabyWare's
+# TNXPID0000_ModuleDescriptor, which ParadoxNetwork.dll reads field by field in
+# LoadFromStream (0x5db338); the names are BabyWare's. Captured from a panel:
+#   family b1, product 64, firmware 1.25 build 3, bootloader 2.07 build 3 of
+#   2011-01-28, hardware 0.0 build 0, compatibility 2 / radical 1, "MG6250",
+#   extra data type 1 of 10 bytes.
+# BabyWare.exe (MG6250 connection, 0x22bcea0) uses the family and product, the
+# serial, the boot, firmware and hardware versions, both compatibility ids, the
+# production name and the extra data. The other fields are not used there.
+#
+# The legacy 0x72 reply carries the same values: its bytes 21-27 are the boot
+# date (day, month, century, year), the processor id, the checksum id and the
+# boot encryption id (28 01 20 11 59 3f 57 on the same panel), not the
+# bootloader day, month, year, processor id, encryption id and reserved bytes
+# of InitiateCommunicationResponse. BabyWare does not read them
+# (Process_PanelIdentify, ParadoxNetwork.dll 0x638e28).
+IDENTIFY_EXTRA_PANEL = 1  # extra data type with the panel options below
+# Extra data bytes BabyWare reads when the type is 1 (0x22bd032); it ignores
+# bytes 0-8 and values above 0x1c (0xff for the RF type).
+IDENTIFY_EXTRA_FIELDS = {
+    9: "remote_control_pattern",
+    10: "audio_id",
+    11: "rf_type",
+}
+IDENTIFY_EXTRA_MAX = 0x1C
+
+_Version = Struct("version" / Int8ub, "revision" / Int8ub, "build" / Int8ub)
+
+IdentifyReply = Struct(
+    "family_id" / Int16ul,
+    "product_id" / Int16ul,
+    "serial_number" / Bytes(8),  # the panel serial is the last 4 bytes
+    "bootloader" / _Version,
+    "firmware" / _Version,  # version and revision shown in hex: 01 25 = 1.25
+    "hardware" / _Version,
+    "manufactured_date" / Int8ub,  # meaning not known
+    "inter_packet_delay" / Int8ub,
+    "module_comm_timeout" / Int8ub,
+    "application_type" / Int8ub,  # 0 bootloader, 1 firmware
+    "boot_encryption_id" / Int8ub,
+    # BCD: 28 01 11 20 = 2011-01-28
+    "boot_date"
+    / Struct("day" / Int8ub, "month" / Int8ub, "year" / Int8ub, "century" / Int8ub),
+    "processor_id" / Int8ub,
+    "checksum_id" / Int8ub,
+    "compatibility_id" / Int16ul,
+    "radical_compatibility_id" / Int16ul,
+    "production_name" / Bytes(6),
+    "extra_data_type" / Int8ub,
+    "extra_data" / Prefixed(Int8ub, GreedyBytes),
+)
+
+
+def identify_extra(reply: Container) -> typing.Dict[str, int]:
+    """The panel options BabyWare takes from the identify extra data."""
+    if reply.extra_data_type != IDENTIFY_EXTRA_PANEL:
+        return {}
+    return {
+        name: reply.extra_data[index]
+        for index, name in IDENTIFY_EXTRA_FIELDS.items()
+        if index < len(reply.extra_data)
+        and reply.extra_data[index] <= IDENTIFY_EXTRA_MAX
+    }
+
+
+def describe_identify(reply: Container) -> str:
+    """One line for the log, without the serial."""
+
+    def version(v):
+        # as the firmware: 01 25 03 = 1.25 build 3
+        return "%x.%02x build %d" % (v.version, v.revision, v.build)
+
+    d = reply.boot_date
+    text = (
+        "%s (family %02x, product %02x): firmware %s, bootloader %s of "
+        "%02x%02x-%02x-%02x, hardware %s, compatibility %d / %d"
+        % (
+            reply.production_name.rstrip(b"\x00").decode("ascii", "replace"),
+            reply.family_id,
+            reply.product_id,
+            version(reply.firmware),
+            version(reply.bootloader),
+            d.century,
+            d.year,
+            d.month,
+            d.day,
+            version(reply.hardware),
+            reply.compatibility_id,
+            reply.radical_compatibility_id,
+        )
+    )
+    extra = identify_extra(reply)
+    if extra:
+        text += ", " + ", ".join(f"{k} {v}" for k, v in extra.items())
+    return text
+
+
 # Decrypted login reply
 LoginResponse = Struct(
     "selector" / Int8ub,
@@ -603,6 +700,7 @@ class Panel(PanelBase):
         self._zone_status = None
         self._partition_status = None
         self.panel_serial = None  # 4 bytes from identify, sent with each action
+        self.identify = None  # IdentifyReply, for information only
 
     def build_data_frame(self, payload: bytes) -> bytes:
         """A 0x24 frame tagged with the session id the login reply assigned."""
@@ -810,9 +908,16 @@ class Panel(PanelBase):
                 reply_expected=lambda m: m.fields.value.command == CMD_IDENTIFY,
             )
             if reply is not None and session_id == SESSION_IDENTIFY[0]:
-                serial = bytes(reply.fields.value.payload)[IDENTIFY_SERIAL]
+                payload = bytes(reply.fields.value.payload)
+                serial = payload[IDENTIFY_SERIAL]
                 if len(serial) == 4:
                     self.panel_serial = serial
+                try:
+                    self.identify = IdentifyReply.parse(payload)
+                    logger.info("MG6250 identify: %s", describe_identify(self.identify))
+                except ConstructError as e:
+                    # Only informative: the serial above is all that is needed
+                    logger.warning("MG6250 identify reply not decoded: %s", e)
 
         # credential + length use the PC password; the username is appended.
         u = username.encode()
