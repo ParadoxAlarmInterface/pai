@@ -108,8 +108,8 @@ async def test_hass(mocker):
             True,
         )
 
-        # A zone is published as its own device, nested under the panel via
-        # via_device, rather than being attached to the panel device directly.
+        # A zone is published as a child device of the panel, rather than being
+        # attached to the panel device directly.
         assert_any_call_with_json(
             interface.mqtt.publish,
             "homeassistant/binary_sensor/aabbccdd/zone_front_door_open/config",
@@ -120,10 +120,14 @@ async def test_hass(mocker):
                 "availability_topic": "paradox/interface/availability",
                 "device": {
                     "manufacturer": "Paradox",
-                    "model": "Zone",
-                    "identifiers": ["Paradox_aabbccdd_zone_Front_Door"],
-                    "name": "Front Door",
-                    "via_device": "Paradox_aabbccdd",
+                    "model": "EVO192",
+                    "identifiers": ["Paradox_aabbccdd"],
+                    "name": "EVO192",
+                    "sw_version": "6.80 build 5",
+                    "child_device": {
+                        "identifiers": ["Paradox_aabbccdd_zone_Front_Door"],
+                        "name": "Front Door",
+                    },
                 },
                 "device_class": "motion",
                 "payload_on": "True",

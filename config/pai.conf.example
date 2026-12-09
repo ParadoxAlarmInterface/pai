@@ -155,6 +155,11 @@ import logging
 ### MQTT Home Assistant Auto Discovery
 # MQTT_HOMEASSISTANT_AUTODISCOVERY_ENABLE = False
 # MQTT_HOMEASSISTANT_CODE = None
+# MQTT_HOMEASSISTANT_CHILD_DEVICES = True  # Publish each zone as a child device of the panel. Requires Home
+#                                          # Assistant 2026.11 or newer; set to False on older versions, which
+#                                          # reject these zone discovery payloads (zones then use via_device).
+#                                          # Existing installs: reload the MQTT integration once after updating.
+#                                          # See docs/homeassistant-child-devices.md.
 # HOMEASSISTANT_PUBLISH_PARTITION_PROPERTIES = [
 #     'target_state',
 #     'current_state'
