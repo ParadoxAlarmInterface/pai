@@ -9,7 +9,7 @@ regression fixtures: the driver must produce exactly these bytes.
 import pytest
 
 from paradox.hardware.digiplex import parsers
-from paradox.hardware.digiplex.property import RAMDataParserMap
+from paradox.hardware.digiplex.property import NE96_RAMDataParserMap, RAMDataParserMap
 
 # --- recorded frames -----------------------------------------------------
 
@@ -183,6 +183,19 @@ def test_status_block_parser():
     # 0x000B (AC sample) is intentionally not published: it is an unfiltered
     # per-sample reading, not the AC input voltage.
     assert "ac" not in parsed.system.power
+
+
+def test_ne96_battery_uses_psu_scale():
+    """NE96 0x800B capture from issue #668: PSU 0xFC, battery 0xEC.
+
+    WinLoad showed 13.3 V battery; the PSU scale (0.05645 V/step) gives 13.32 V.
+    """
+    data = bytes.fromhex("87 FC EC") + bytes(29)
+
+    parsed = NE96_RAMDataParserMap[0x800B].parse(data)
+
+    assert parsed.system.power.psu == 14.23
+    assert parsed.system.power.battery == 13.32
 
 
 def _partition_block(

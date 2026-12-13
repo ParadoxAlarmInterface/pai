@@ -10,6 +10,10 @@ import pytest
 from paradox.config import config as cfg
 from paradox.data.memory_storage import MemoryStorage
 from paradox.hardware.digiplex.panel import ZONE_LABELS_BASE, PanelDGP848
+from paradox.hardware.digiplex.property import (
+    NE96_RAMDataParserMap,
+    RAMDataParserMap,
+)
 
 
 def _labels(names: dict) -> dict:
@@ -174,6 +178,11 @@ def test_ne96_reads_two_partition_pages():
 
     assert panel._partition_count == 8
     assert panel.status_request_addresses == [0x8153, 0x81C0, 0x81DE, 0x800B]
+
+
+def test_ne96_uses_ne96_voltage_map():
+    assert _ne96_panel()._parser_map is NE96_RAMDataParserMap
+    assert PanelDGP848(MagicMock())._parser_map is RAMDataParserMap
 
 
 async def test_ne96_publishes_eight_partitions():

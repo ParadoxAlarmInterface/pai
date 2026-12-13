@@ -84,6 +84,11 @@ Calibrated against a multimeter on the reference installation (2026-10):
 A flat 0.1 V/step (the initial guess) produced the impossible pair
 "PSU 24.2 V / battery 8.3 V", hence the per-register scales.
 
+DGP-NE96 uses the PSU scale for both registers in the same `0x800B` block:
+captured data `87 FC EC` gives PSU `14.23 V` (`0xFC`) and battery `13.32 V`
+(`0xEC`), matching WinLoad's 13.3 V. The `0x8144` system block is all zeros on
+the tested NE96, so it is not used.
+
 ## Partition commands (`MONITOR`, 0x40)
 
 ```

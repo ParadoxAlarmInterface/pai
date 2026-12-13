@@ -17,7 +17,7 @@ from paradox.lib.utils import describe_connection
 from . import parsers
 from ..binary import BinaryPanel as PanelBase
 from .adapters import NE96_PARTITION_COUNT, PARTITION_COUNT
-from .property import RAMDataParserMap, property_map
+from .property import NE96_RAMDataParserMap, RAMDataParserMap, property_map
 
 logger = logging.getLogger("PAI").getChild(__name__)
 
@@ -102,6 +102,7 @@ class PanelDGP848(PanelBase):
         self._status_read_lengths = (
             NE96_STATUS_READ_LENGTHS if self._is_ne else STATUS_READ_LENGTHS
         )
+        self._parser_map = NE96_RAMDataParserMap if self._is_ne else RAMDataParserMap
 
         if self._is_ne:
             logger.warning(
@@ -390,7 +391,7 @@ class PanelDGP848(PanelBase):
         if reply is None:
             raise StatusRequestException("No reply to status request: %#x" % nr)
 
-        result = self.handle_status(reply, RAMDataParserMap)
+        result = self.handle_status(reply, self._parser_map)
         if result is None:
             return None
 
