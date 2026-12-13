@@ -192,6 +192,34 @@ async def test_ne96_publishes_eight_partitions():
     assert partitions[8]["label"] == "Partition 8"
 
 
+async def test_ne96_accepts_generic_monitor_ack():
+    from paradox.hardware.digiplex import parsers
+
+    panel = _ne96_panel()
+    panel.core.send_wait = AsyncMock(return_value=None)
+    await panel.control_partitions([6], "arm")
+    accepts = panel.core.send_wait.await_args.kwargs["reply_expected"]
+
+    generic_ack = parsers.PerformPartitionAction.parse(
+        bytes.fromhex("42 " + "00 " * 35 + "42")
+    )
+    assert accepts(generic_ack)
+
+
+async def test_dgp848_rejects_generic_zero_monitor_ack():
+    from paradox.hardware.digiplex import parsers
+
+    panel = _panel({})
+    panel.core.send_wait = AsyncMock(return_value=None)
+    await panel.control_partitions([1], "arm")
+    accepts = panel.core.send_wait.await_args.kwargs["reply_expected"]
+
+    generic_ack = parsers.PerformPartitionAction.parse(
+        bytes.fromhex("42 " + "00 " * 35 + "42")
+    )
+    assert not accepts(generic_ack)
+
+
 async def test_ne96_accepts_partition_six_command(caplog):
     panel = _ne96_panel()
     panel.core.send_wait = AsyncMock(return_value=None)

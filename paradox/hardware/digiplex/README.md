@@ -107,9 +107,9 @@ One command nibble per partition, `NOP` in the slots that are not addressed:
 | `0x6` | disarm | `disarmed` |
 | `0x8` | beep (`beep_keypads`) | — |
 
-No user code is sent: authority comes from the PC session. The panel answers
-with an **echo** of the frame; an `ErrorMessage` (0x70) means the command was
-rejected.
+No user code is sent: authority comes from the PC session. The DGP-848 answers
+with an **echo** of the frame; the DGP-NE96 answers with a generic
+`42 00 ... 00 42` ack. An `ErrorMessage` (0x70) means the command was rejected.
 
 ## Limitations (all measured, not assumed)
 

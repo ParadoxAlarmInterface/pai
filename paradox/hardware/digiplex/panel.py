@@ -437,11 +437,27 @@ class PanelDGP848(PanelBase):
     # NotImplementedError: the PGM/siren command set of this family is not
     # documented yet (control of partitions is implemented above).
 
+    def _is_partition_ack(self, reply, request: bytes) -> bool:
+        """Is ``reply`` an acknowledgement of the MONITOR ``request``?
+
+        DGP-848 echoes the four partition bytes; DGP-NE96 answers with a
+        generic ``42 00 ... 00 42`` frame and zero partition bytes.
+        """
+        command = reply.fields.value.po.command
+        if command == 0x7:
+            return True
+        if command != 0x4:
+            return False
+
+        partitions = reply.fields.value.partitions
+        return partitions == request[2:6] or (self._is_ne and partitions == bytes(4))
+
     async def control_partitions(self, partitions: list, command: str) -> bool:
         """Arm/disarm partitions via the MONITOR (0x40) frame.
 
-        The panel answers with an echo of the frame; an ErrorMessage (0x70)
-        means the command was rejected.
+        The DGP-848 echoes the frame; the DGP-NE96 answers with a generic
+        ``42 00 ... 00 42`` ack. An ErrorMessage (0x70) means the command was
+        rejected.
         """
         code = parsers.PARTITION_ACTION_COMMANDS.get(command)
         if code is None:
@@ -465,14 +481,12 @@ class PanelDGP848(PanelBase):
 
         message = parsers.build_partition_action(dict.fromkeys(selected, code))
         # Match the echo to this frame: a late echo of an earlier command must
-        # not be taken as this command's acknowledgement.
+        # not be taken as this command's acknowledgement. The DGP-NE96 answers
+        # with a generic 0x42 ack and zero partition bytes instead of echoing
+        # the request, so accept that form only on NE panels.
         reply = await self.core.send_wait(
             message=message,
-            reply_expected=lambda m: m.fields.value.po.command == 0x7
-            or (
-                m.fields.value.po.command == 0x4
-                and m.fields.value.partitions == message[2:6]
-            ),
+            reply_expected=lambda m: self._is_partition_ack(m, message),
             timeout=2.0,
             retries=1,
         )
