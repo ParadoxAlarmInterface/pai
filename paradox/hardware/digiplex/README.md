@@ -27,20 +27,26 @@ The family differs from EVO in ways that make the generic panel code unusable:
   every request, even a rejected one, restarts that timer. Reconnection
   therefore has to wait ~30 s between attempts.
 
-## Memory map (verified live)
+## Memory map
+
+The DGP-848 entries were verified live on firmware build A095; the DGP-NE96
+partition map comes from the reporter's captures in issue #668.
 
 | Address | Meaning |
 |---|---|
 | `0x0153..0x0158` | zone status 1–48, bit 0 = zone 1, `1` = open |
 | `0x0159..0x015E` | tamper status 1–48, same bit layout |
-| `0x0195..0x019E` | partition status 1–2, 5-byte blocks per partition (see below) |
+| `0x0195..0x019E` | DGP-848 partition status 1–2, 5-byte blocks per partition (see below) |
+| `0x01C0..0x01EF` | DGP-NE96 partition status 1–8, 6-byte blocks per partition (see below) |
 | `0x000B` | unfiltered AC sample per poll — not a usable voltage, not published |
 | `0x000C` | PSU / AUX voltage |
 | `0x000D` | battery voltage |
 | `0x2000..` | zone labels, 16 bytes per zone, `\0` separates words |
 
-Partition block layout (partition 1 at `0x0195`, partition 2 at `0x019A`; both
-are read with the 32 byte `READ 0x8185`):
+Partition block layout (DGP-848: partition 1 at `0x0195`, partition 2 at
+`0x019A`, read with the 32 byte `READ 0x8185`; DGP-NE96: partition 1 at
+`0x01C0`, 6-byte stride, read in two pages — `0x81C0` for P1–P5 and `0x81DE`
+for P6–P8):
 
 ```
 +0  arm/alarm flags: bit0 armed, bit1 force, bit2 stay, bit3 no entry,
@@ -49,6 +55,11 @@ are read with the 32 byte `READ 0x8185`):
                      bit3 unknown (set on adumat's panel, clear on ours),
                      bit4 alarm in memory
 ```
+
+The DGP-NE96 6-byte block uses the same first two bytes; bytes `+2..+5` are
+reserved. Verified on the reporter's DGP-NE96 (issue #668): ready `00 11`,
+full arm `01 01`, stay arm `05 01`, entry delay `01 05` / `05 05`, alarm
+`51 11` / `55 11`.
 
 Measured values on the reference panel:
 
@@ -73,6 +84,11 @@ Calibrated against a multimeter on the reference installation (2026-10):
 A flat 0.1 V/step (the initial guess) produced the impossible pair
 "PSU 24.2 V / battery 8.3 V", hence the per-register scales.
 
+DGP-NE96 uses the PSU scale for both registers in the same `0x800B` block:
+captured data `87 FC EC` gives PSU `14.23 V` (`0xFC`) and battery `13.32 V`
+(`0xEC`), matching WinLoad's 13.3 V. The `0x8144` system block is all zeros on
+the tested NE96, so it is not used.
+
 ## Partition commands (`MONITOR`, 0x40)
 
 ```
@@ -91,17 +107,18 @@ One command nibble per partition, `NOP` in the slots that are not addressed:
 | `0x6` | disarm | `disarmed` |
 | `0x8` | beep (`beep_keypads`) | — |
 
-No user code is sent: authority comes from the PC session. The panel answers
-with an **echo** of the frame; an `ErrorMessage` (0x70) means the command was
-rejected.
+No user code is sent: authority comes from the PC session. The DGP-848 answers
+with an **echo** of the frame; the DGP-NE96 answers with a generic
+`42 00 ... 00 42` ack. An `ErrorMessage` (0x70) means the command was rejected.
 
 ## Limitations (all measured, not assumed)
 
-- **Zones 1–48 and partitions 1–2 only.** The DGP-848 supports 8 partitions
-  and the DGP-NE96 96 zones, but our captures only cover partitions 1–2 and
-  zones 1–48. On a DGP-NE96 a warning is logged at startup, and zones or
-  partitions beyond that range in `LIMITS` / `DIGIPLEX_PARTITION_NAMES` are
-  logged as unsupported instead of being silently dropped.
+- **Zones 1–48 only.** Partitions 1–2 are decoded on the DGP-848/48 (our
+  captures); the DGP-NE96 uses its own 6-byte map for partitions 1–8. Zones
+  49–96 are not mapped yet: on a DGP-NE96 a warning is logged at startup, and
+  zones or partitions beyond the supported range in `LIMITS` /
+  `DIGIPLEX_PARTITION_NAMES` are logged as unsupported instead of being
+  silently dropped.
 - **Which zones exist is not read from the panel.** The zone definition
   layout in EEPROM is unknown, so all zones 1–48 are published unless
   `LIMITS["zone"]` restricts them. Unlabelled zones are named `Zone <n>`;

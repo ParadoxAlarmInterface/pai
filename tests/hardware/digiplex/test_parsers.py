@@ -9,7 +9,7 @@ regression fixtures: the driver must produce exactly these bytes.
 import pytest
 
 from paradox.hardware.digiplex import parsers
-from paradox.hardware.digiplex.property import RAMDataParserMap
+from paradox.hardware.digiplex.property import NE96_RAMDataParserMap, RAMDataParserMap
 
 # --- recorded frames -----------------------------------------------------
 
@@ -185,6 +185,19 @@ def test_status_block_parser():
     assert "ac" not in parsed.system.power
 
 
+def test_ne96_battery_uses_psu_scale():
+    """NE96 0x800B capture from issue #668: PSU 0xFC, battery 0xEC.
+
+    WinLoad showed 13.3 V battery; the PSU scale (0.05645 V/step) gives 13.32 V.
+    """
+    data = bytes.fromhex("87 FC EC") + bytes(29)
+
+    parsed = NE96_RAMDataParserMap[0x800B].parse(data)
+
+    assert parsed.system.power.psu == 14.23
+    assert parsed.system.power.battery == 13.32
+
+
 def _partition_block(
     house_arm: int = 0x00,
     house_status: int = 0x00,
@@ -264,6 +277,67 @@ def test_exit_delay_flag():
         _partition_block(house_arm=0x01, house_status=0x00)
     )
     assert parsed.partition_status[1]["exit_delay"] is False
+
+
+def _ne96_partition_page(blocks) -> bytes:
+    """32-byte DGP-NE96 partition page; each block is (arm, status)."""
+    data = bytearray(32)
+    for i, (arm, status) in enumerate(blocks):
+        data[i * 6 : i * 6 + 2] = bytes((arm, status))
+    return bytes(data)
+
+
+def test_ne96_partition_page_p1_p5():
+    page = _ne96_partition_page(
+        [(0x00, 0x11), (0x00, 0x11), (0x00, 0x11), (0x05, 0x01), (0x00, 0x11)]
+    )
+
+    parsed = RAMDataParserMap[0x81C0].parse(page)
+
+    assert sorted(parsed.partition_status) == [1, 2, 3, 4, 5]
+    p4 = parsed.partition_status[4]
+    assert p4["arm"] is True
+    assert p4["arm_stay"] is True
+
+
+def test_ne96_partition_page_p6_p8():
+    page = _ne96_partition_page([(0x51, 0x11), (0x00, 0x11), (0x05, 0x05)])
+
+    parsed = RAMDataParserMap[0x81DE].parse(page)
+
+    assert sorted(parsed.partition_status) == [6, 7, 8]
+    p6 = parsed.partition_status[6]
+    assert p6["arm"] is True
+    assert p6["audible_alarm"] is True
+    p8 = parsed.partition_status[8]
+    assert p8["arm"] is True
+    assert p8["arm_stay"] is True
+    assert p8["entry_delay"] is True
+
+
+@pytest.mark.parametrize(
+    ("arm_byte", "status_byte", "expected"),
+    [
+        (0x00, 0x11, {"arm": False, "arm_stay": False}),  # ready
+        (0x01, 0x01, {"arm": True, "arm_stay": False}),  # full armed
+        (0x05, 0x01, {"arm": True, "arm_stay": True}),  # stay armed
+        (0x00, 0x03, {"exit_delay": True, "arm": False}),  # full-arm exit delay
+        (0x04, 0x03, {"exit_delay": True, "arm_stay": True}),  # stay exit delay
+        (0x01, 0x05, {"arm": True, "entry_delay": True}),  # full-arm entry
+        (0x05, 0x05, {"arm": True, "arm_stay": True, "entry_delay": True}),
+        (0x51, 0x11, {"arm": True, "audible_alarm": True}),  # full alarm
+        (0x55, 0x11, {"arm": True, "arm_stay": True, "audible_alarm": True}),
+    ],
+)
+def test_ne96_partition_states_from_issue668(arm_byte, status_byte, expected):
+    """P4 sequences captured on the reporter's DGP-NE96 (issue #668)."""
+    page = _ne96_partition_page([(arm_byte, status_byte)])
+
+    parsed = RAMDataParserMap[0x81DE].parse(page)
+
+    part = parsed.partition_status[6]
+    for key, value in expected.items():
+        assert part[key] is value
 
 
 def test_build_partition_action_frame():

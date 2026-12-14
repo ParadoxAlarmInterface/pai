@@ -16,8 +16,8 @@ from paradox.lib.utils import describe_connection
 
 from . import parsers
 from ..binary import BinaryPanel as PanelBase
-from .adapters import PARTITION_COUNT
-from .property import RAMDataParserMap, property_map
+from .adapters import NE96_PARTITION_COUNT, PARTITION_COUNT
+from .property import NE96_RAMDataParserMap, RAMDataParserMap, property_map
 
 logger = logging.getLogger("PAI").getChild(__name__)
 
@@ -28,6 +28,15 @@ STATUS_READ_LENGTHS = {
     0x8153: 12,  # zones 1-48 + tamper 1-48
     0x8185: 32,  # 0x0185..0x01A4 (partition status blocks at 0x0195)
     0x800B: 3,  # PSU / battery voltages
+}
+
+# DGP-NE96: partitions 1-8 in 6-byte blocks starting at RAM 0x01C0. Two
+# 32-byte reads cover the range (see adapters.NE96_PARTITION_READS).
+NE96_STATUS_READ_LENGTHS = {
+    0x8153: 12,
+    0x81C0: 32,  # P1-P5 (the last 2 bytes are the start of P6)
+    0x81DE: 32,  # P6-P8
+    0x800B: 3,
 }
 
 # Zones 1-48 (DGP-848). Where the NE96 keeps zones 49-96 is not known.
@@ -88,12 +97,19 @@ class PanelDGP848(PanelBase):
         # Last published partition state, for change-only logging
         self._last_partitions: dict | None = None
 
-        if self.settings.get("product_id") == "DIGIPLEX_NE":
+        self._is_ne = self.settings.get("product_id") == "DIGIPLEX_NE"
+        self._partition_count = NE96_PARTITION_COUNT if self._is_ne else PARTITION_COUNT
+        self._status_read_lengths = (
+            NE96_STATUS_READ_LENGTHS if self._is_ne else STATUS_READ_LENGTHS
+        )
+        self._parser_map = NE96_RAMDataParserMap if self._is_ne else RAMDataParserMap
+
+        if self._is_ne:
             logger.warning(
-                "Digiplex NE: only zones 1-%d and partitions 1-%d are supported, "
-                "the memory map beyond these is not known",
+                "Digiplex NE: partitions 1-%d are supported; only zones 1-%d "
+                "are mapped, zones 49-96 are not known",
+                self._partition_count,
                 ZONES,
-                PARTITION_COUNT,
             )
 
     @classmethod
@@ -173,7 +189,7 @@ class PanelDGP848(PanelBase):
 
     @property
     def status_request_addresses(self):
-        return list(STATUS_READ_LENGTHS.keys())
+        return list(self._status_read_lengths.keys())
 
     def get_message(self, name: str) -> Construct:
         try:
@@ -305,10 +321,10 @@ class PanelDGP848(PanelBase):
             i: self.label_element(
                 "partition", i, partition_names.get(i) or f"Partition {i}"
             )
-            for i in range(1, PARTITION_COUNT + 1)
+            for i in range(1, self._partition_count + 1)
         }
         self._make_keys_unique(partition_elements.values())
-        for i in self._selected("partition", PARTITION_COUNT, partition_names):
+        for i in self._selected("partition", self._partition_count, partition_names):
             data["partition"][i] = partition_elements[i]
         self._partitions = set(data["partition"])
 
@@ -364,7 +380,7 @@ class PanelDGP848(PanelBase):
         return reply.fields.value.data[:count] if reply is not None else b""
 
     async def request_status(self, nr: int):
-        count = STATUS_READ_LENGTHS[nr]
+        count = self._status_read_lengths[nr]
         reply = await self.core.send_wait(
             message=parsers.build_read_ram(nr, count),
             reply_expected=lambda m, a=nr: m.fields.value.po.command == 0x5
@@ -375,7 +391,7 @@ class PanelDGP848(PanelBase):
         if reply is None:
             raise StatusRequestException("No reply to status request: %#x" % nr)
 
-        result = self.handle_status(reply, RAMDataParserMap)
+        result = self.handle_status(reply, self._parser_map)
         if result is None:
             return None
 
@@ -421,11 +437,27 @@ class PanelDGP848(PanelBase):
     # NotImplementedError: the PGM/siren command set of this family is not
     # documented yet (control of partitions is implemented above).
 
+    def _is_partition_ack(self, reply, request: bytes) -> bool:
+        """Is ``reply`` an acknowledgement of the MONITOR ``request``?
+
+        DGP-848 echoes the four partition bytes; DGP-NE96 answers with a
+        generic ``42 00 ... 00 42`` frame and zero partition bytes.
+        """
+        command = reply.fields.value.po.command
+        if command == 0x7:
+            return True
+        if command != 0x4:
+            return False
+
+        partitions = reply.fields.value.partitions
+        return partitions == request[2:6] or (self._is_ne and partitions == bytes(4))
+
     async def control_partitions(self, partitions: list, command: str) -> bool:
         """Arm/disarm partitions via the MONITOR (0x40) frame.
 
-        The panel answers with an echo of the frame; an ErrorMessage (0x70)
-        means the command was rejected.
+        The DGP-848 echoes the frame; the DGP-NE96 answers with a generic
+        ``42 00 ... 00 42`` ack. An ErrorMessage (0x70) means the command was
+        rejected.
         """
         code = parsers.PARTITION_ACTION_COMMANDS.get(command)
         if code is None:
@@ -438,25 +470,23 @@ class PanelDGP848(PanelBase):
             logger.warning("Invalid Digiplex partition selection: %r", partitions)
             return False
         if not selected or any(
-            not 1 <= partition <= PARTITION_COUNT for partition in selected
+            not 1 <= partition <= self._partition_count for partition in selected
         ):
             logger.warning(
                 "Unsupported Digiplex partition selection: %r (supported: 1-%d)",
                 partitions,
-                PARTITION_COUNT,
+                self._partition_count,
             )
             return False
 
         message = parsers.build_partition_action(dict.fromkeys(selected, code))
         # Match the echo to this frame: a late echo of an earlier command must
-        # not be taken as this command's acknowledgement.
+        # not be taken as this command's acknowledgement. The DGP-NE96 answers
+        # with a generic 0x42 ack and zero partition bytes instead of echoing
+        # the request, so accept that form only on NE panels.
         reply = await self.core.send_wait(
             message=message,
-            reply_expected=lambda m: m.fields.value.po.command == 0x7
-            or (
-                m.fields.value.po.command == 0x4
-                and m.fields.value.partitions == message[2:6]
-            ),
+            reply_expected=lambda m: self._is_partition_ack(m, message),
             timeout=2.0,
             retries=1,
         )

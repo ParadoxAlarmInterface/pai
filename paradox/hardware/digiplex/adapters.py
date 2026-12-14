@@ -66,32 +66,61 @@ class VoltageAdapter(Adapter):
 #   garage armed  0x019A = 0x01   (armed)
 #   0x0196 goes 1 -> 3 -> 1 during the 20 s exit delay (bit1).
 #
-# DGP-848 supports 8 partitions, but only partitions 1 and 2 are covered by
-# our captures, so only those two are decoded.
+# DGP-848: 5-byte blocks starting at RAM 0x0195 (see README.md), read as part
+# of the 32 byte block at 0x0185. Only partitions 1 and 2 are covered by our
+# captures, so only those two are decoded.
 PARTITION_OFFSET = 0x0195 - 0x0185  # 16
 PARTITION_STRIDE = 5
 PARTITION_COUNT = 2
 
-Partition = BitStruct(
-    "_index" / Computed(this._index + 1),
-    # +0, MSB first
-    Padding(1),
-    "audible_alarm" / Flag,  # bit6
-    "silent_alarm" / Flag,  # bit5
-    Padding(2),
-    "arm_stay" / Flag,  # bit2
-    Padding(1),
-    "arm" / Flag,  # bit0
-    # +1, MSB first
-    Padding(5),
-    "entry_delay" / Flag,  # bit2
-    "exit_delay" / Flag,  # bit1
-    Padding(1),
-    # +2..+4: no known meaning
-    Padding(24),
-)
+# DGP-NE96: 8 partitions, 6-byte blocks starting at RAM 0x01C0. A READ is
+# limited to 32 bytes, so two pages cover the range:
+#   0x81C0: P1-P5 (30 bytes; the last 2 bytes are the start of P6)
+#   0x81DE: P6-P8 (18 bytes, starting at P6)
+# Verified with the reporter's P4/P6 captures in issue #668:
+#   full arm 01 01, stay arm 05 01, entry delay 01 05 / 05 05,
+#   alarm 51 11 / 55 11, ready 00 11.
+NE96_PARTITION_COUNT = 8
+NE96_PARTITION_STRIDE = 6
+NE96_PARTITION_READS = {
+    0x81C0: (5, 1),
+    0x81DE: (3, 6),
+}
 
 
-def partition_status(count: int):
-    """``count`` 5-byte partition blocks -> {partition: {property: bool}}."""
-    return DictArray(count, 1, Partition)
+def _partition_block(stride: int, first_index: int):
+    """One partition block.
+
+    The first two bytes are the same on DGP-848 and DGP-NE96; the remaining
+    ``stride - 2`` bytes are reserved.
+    """
+    return BitStruct(
+        "_index" / Computed(this._index + first_index),
+        # +0, MSB first
+        Padding(1),
+        "audible_alarm" / Flag,  # bit6
+        "silent_alarm" / Flag,  # bit5
+        Padding(2),
+        "arm_stay" / Flag,  # bit2
+        Padding(1),
+        "arm" / Flag,  # bit0
+        # +1, MSB first
+        Padding(5),
+        "entry_delay" / Flag,  # bit2
+        "exit_delay" / Flag,  # bit1
+        Padding(1),
+        # +2..+(stride-1): no known meaning
+        Padding((stride - 2) * 8),
+    )
+
+
+Partition = _partition_block(PARTITION_STRIDE, 1)
+
+
+def partition_status(
+    count: int,
+    stride: int = PARTITION_STRIDE,
+    first_index: int = 1,
+):
+    """``count`` partition blocks of ``stride`` bytes -> {partition: {...}}."""
+    return DictArray(count, first_index, _partition_block(stride, first_index))
