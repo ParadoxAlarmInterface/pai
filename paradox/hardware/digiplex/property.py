@@ -6,8 +6,10 @@ returns the flat status dict consumed by ``convert_raw_status()``:
     {"zone_open": {1: bool, ...}, "partition_status": {1: {...}}, "system": {...}}
 
 Memory map:
-    0x0153..0x0158  zone status 1-48 (bit0=LSB=zone 1, 1=open)
-    0x0159..0x015E  tamper status 1-48
+    0x0153..0x0158  DGP-848 zone status 1-48 (bit0=LSB=zone 1, 1=open)
+    0x0159..0x015E  DGP-848 tamper status 1-48
+    0x013C..0x0147  DGP-NE96 zone status 1-96
+    0x0148..0x0153  DGP-NE96 tamper status 1-96
     0x0195..0x019E  DGP-848 partition status 1-2, 5-byte blocks
     0x01C0..0x01EF  DGP-NE96 partition status 1-8, 6-byte blocks
     0x000C          PSU voltage
@@ -37,6 +39,14 @@ RAMDataParserMap = {
     0x8153: Struct(
         "zone_open" / zone_flags(48),
         "zone_tamper" / zone_flags(48),
+        Padding(20),
+    ),
+    0x813C: Struct(
+        "zone_open" / zone_flags(96),
+        Padding(20),
+    ),
+    0x8148: Struct(
+        "zone_tamper" / zone_flags(96),
         Padding(20),
     ),
     0x8185: Struct(

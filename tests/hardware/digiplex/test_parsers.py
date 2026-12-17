@@ -171,6 +171,29 @@ def test_zone_block_parser():
     assert parsed.zone_open[17] is True
 
 
+def test_ne96_zone_open_bitmap():
+    """Z51 open/close capture from issue #668 (0x813C, 12 bytes)."""
+    data = bytes.fromhex("00 00 60 00 00 12 0C 00 00 00 00 00") + bytes(20)
+
+    parsed = RAMDataParserMap[0x813C].parse(data)
+
+    assert len(parsed.zone_open) == 96
+    assert parsed.zone_open[51] is True
+
+
+def test_ne96_zone_tamper_bitmap():
+    """Z43 and Z61 tamper captures from issue #668 (0x8148, 12 bytes)."""
+    z61 = bytes.fromhex("00 00 00 00 00 00 00 10 00 00 00 00") + bytes(20)
+    z43 = bytes.fromhex("00 00 00 00 00 04 00 00 00 00 00 00") + bytes(20)
+
+    parsed61 = RAMDataParserMap[0x8148].parse(z61)
+    parsed43 = RAMDataParserMap[0x8148].parse(z43)
+
+    assert len(parsed61.zone_tamper) == 96
+    assert parsed61.zone_tamper[61] is True
+    assert parsed43.zone_tamper[43] is True
+
+
 def test_status_block_parser():
     """Live capture: AC=0x53 PSU=0xF2 BATT=0x53.
 
