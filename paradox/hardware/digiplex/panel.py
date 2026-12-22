@@ -441,7 +441,8 @@ class PanelDGP848(PanelBase):
         """Is ``reply`` an acknowledgement of the MONITOR ``request``?
 
         DGP-848 echoes the four partition bytes; DGP-NE96 answers with a
-        generic ``42 00 ... 00 42`` frame and zero partition bytes.
+        generic ``42 00 ... 00 42`` frame and zero partition bytes, or with a
+        partial echo for DISARM ALL (``66 66 00 00`` for request ``66 66 66 66``).
         """
         command = reply.fields.value.po.command
         if command == 0x7:
@@ -450,7 +451,19 @@ class PanelDGP848(PanelBase):
             return False
 
         partitions = reply.fields.value.partitions
-        return partitions == request[2:6] or (self._is_ne and partitions == bytes(4))
+        if partitions == request[2:6]:
+            return True
+        if not self._is_ne:
+            return False
+
+        # NE96: all zero, or a leading prefix of the requested partition
+        # bytes followed by zeros.
+        for length in range(4):
+            if partitions[:length] == request[2 : 2 + length] and partitions[
+                length:
+            ] == bytes(4 - length):
+                return True
+        return False
 
     async def control_partitions(self, partitions: list, command: str) -> bool:
         """Arm/disarm partitions via the MONITOR (0x40) frame.

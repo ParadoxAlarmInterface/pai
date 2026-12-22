@@ -220,6 +220,35 @@ async def test_dgp848_rejects_generic_zero_monitor_ack():
     assert not accepts(generic_ack)
 
 
+async def test_ne96_accepts_partial_monitor_echo():
+    """DISARM ALL is answered with 66 66 00 00 instead of 66 66 66 66."""
+    from paradox.hardware.digiplex import parsers
+
+    panel = _ne96_panel()
+    panel.core.send_wait = AsyncMock(return_value=None)
+    await panel.control_partitions(list(range(1, 9)), "disarm")
+    accepts = panel.core.send_wait.await_args.kwargs["reply_expected"]
+
+    partial = parsers.PerformPartitionAction.parse(
+        bytes.fromhex("42 00 66 66 00 00 " + "00 " * 30 + "0e")
+    )
+    assert accepts(partial)
+
+
+async def test_ne96_rejects_stale_partial_echo():
+    from paradox.hardware.digiplex import parsers
+
+    panel = _ne96_panel()
+    panel.core.send_wait = AsyncMock(return_value=None)
+    await panel.control_partitions(list(range(1, 9)), "disarm")
+    accepts = panel.core.send_wait.await_args.kwargs["reply_expected"]
+
+    stale = parsers.PerformPartitionAction.parse(
+        bytes.fromhex("42 00 60 00 00 00 " + "00 " * 30 + "a2")
+    )
+    assert not accepts(stale)
+
+
 async def test_ne96_accepts_partition_six_command(caplog):
     panel = _ne96_panel()
     panel.core.send_wait = AsyncMock(return_value=None)
