@@ -185,16 +185,16 @@ def test_status_block_parser():
     assert "ac" not in parsed.system.power
 
 
-def test_ne96_battery_uses_psu_scale():
+def test_ne96_voltage_scales():
     """NE96 0x800B capture from issue #668: PSU 0xFC, battery 0xEC.
 
-    WinLoad showed 13.3 V battery; the PSU scale (0.05645 V/step) gives 13.32 V.
+    WinLoad showed 13.7 V DC and 13.3 V battery.
     """
     data = bytes.fromhex("87 FC EC") + bytes(29)
 
     parsed = NE96_RAMDataParserMap[0x800B].parse(data)
 
-    assert parsed.system.power.psu == 14.23
+    assert parsed.system.power.psu == 13.69
     assert parsed.system.power.battery == 13.32
 
 

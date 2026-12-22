@@ -20,8 +20,10 @@ from paradox.event import EventLevel
 
 from .adapters import (
     BATTERY_V_PER_STEP,
+    NE96_BATTERY_V_PER_STEP,
     NE96_PARTITION_READS,
     NE96_PARTITION_STRIDE,
+    NE96_PSU_V_PER_STEP,
     PSU_V_PER_STEP,
     PARTITION_COUNT,
     PARTITION_OFFSET,
@@ -66,11 +68,11 @@ for _address, (_count, _first_index) in NE96_PARTITION_READS.items():
         Padding(32 - _count * NE96_PARTITION_STRIDE),
     )
 
-# DGP-NE96 reports PSU and battery in the same 0x800B block, both with the
-# PSU scale. Captured on the reporter's panel (issue #668): data 87 FC EC
-# -> PSU 14.23 V (0xFC), battery 13.32 V (0xEC); WinLoad showed 13.3 V.
-# The DGP-848 battery divider is different (0.16482 V/step), so it keeps
-# its own map.
+# DGP-NE96 reports PSU and battery in the same 0x800B block, with its own
+# scales. Captured on the reporter's panel (issue #668): data 87 FC EC
+# -> PSU 13.69 V (0xFC * 0.05433), battery 13.32 V (0xEC * 0.05645);
+# WinLoad showed 13.7 V DC and 13.3 V battery. The DGP-848 divides these
+# registers differently, so it keeps its own map.
 NE96_RAMDataParserMap = dict(RAMDataParserMap)
 NE96_RAMDataParserMap[0x800B] = Struct(
     Padding(1),
@@ -78,8 +80,8 @@ NE96_RAMDataParserMap[0x800B] = Struct(
     / Struct(
         "power"
         / Struct(
-            "psu" / VoltageAdapter(Byte, PSU_V_PER_STEP),
-            "battery" / VoltageAdapter(Byte, PSU_V_PER_STEP),
+            "psu" / VoltageAdapter(Byte, NE96_PSU_V_PER_STEP),
+            "battery" / VoltageAdapter(Byte, NE96_BATTERY_V_PER_STEP),
         )
     ),
     Padding(29),

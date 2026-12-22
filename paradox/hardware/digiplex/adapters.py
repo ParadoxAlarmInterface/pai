@@ -25,6 +25,12 @@ def zone_flags(count: int):
 PSU_V_PER_STEP = 0.05645
 BATTERY_V_PER_STEP = 0.16482
 
+# DGP-NE96 calibrated against WinLoad (issue #668):
+#   PSU / DC 13.7 V -> raw 0xFC (252) => 0.05433 V/step
+#   battery  13.3 V -> raw 0xEC (236) => 0.05645 V/step
+NE96_PSU_V_PER_STEP = 0.05433
+NE96_BATTERY_V_PER_STEP = 0.05645
+
 
 class VoltageAdapter(Adapter):
     """Raw byte -> volts, using a per-register scale.
