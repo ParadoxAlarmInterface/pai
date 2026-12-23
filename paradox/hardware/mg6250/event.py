@@ -391,22 +391,28 @@ event_map = {
         EventLevel.INFO, "pgm", "PGM {label} tamper restore", ["tamper", "restore"]
     ),
     65: _numbered(
-        EventLevel.WARN, "pgm", "PGM {label} supervision loss", ["supervision"]
+        EventLevel.WARN,
+        "pgm",
+        "PGM {label} supervision loss",
+        ["trouble", "supervision"],
     ),
     66: _numbered(
         EventLevel.INFO,
         "pgm",
         "PGM {label} supervision restore",
-        ["supervision", "restore"],
+        ["trouble", "supervision", "restore"],
     ),
     67: _numbered(
-        EventLevel.WARN, "keypad", "Keypad {label} supervision loss", ["supervision"]
+        EventLevel.WARN,
+        "keypad",
+        "Keypad {label} supervision loss",
+        ["trouble", "supervision"],
     ),
     68: _numbered(
         EventLevel.INFO,
         "keypad",
         "Keypad {label} supervision restore",
-        ["supervision", "restore"],
+        ["trouble", "supervision", "restore"],
     ),
     69: _numbered(EventLevel.WARN, "keypad", "Keypad {label} low battery", ["trouble"]),
     70: _numbered(
@@ -426,13 +432,13 @@ event_map = {
         EventLevel.WARN,
         "repeater",
         "Repeater {label} supervision loss",
-        ["supervision"],
+        ["trouble", "supervision"],
     ),
     74: _numbered(
         EventLevel.INFO,
         "repeater",
         "Repeater {label} supervision restore",
-        ["supervision", "restore"],
+        ["trouble", "supervision", "restore"],
     ),
     75: _numbered(
         EventLevel.WARN, "repeater", "Repeater {label} low battery", ["trouble"]
@@ -457,13 +463,16 @@ event_map = {
         EventLevel.INFO, "siren", "Siren {label} tamper restore", ["tamper", "restore"]
     ),
     81: _numbered(
-        EventLevel.WARN, "siren", "Siren {label} supervision loss", ["supervision"]
+        EventLevel.WARN,
+        "siren",
+        "Siren {label} supervision loss",
+        ["trouble", "supervision"],
     ),
     82: _numbered(
         EventLevel.INFO,
         "siren",
         "Siren {label} supervision restore",
-        ["supervision", "restore"],
+        ["trouble", "supervision", "restore"],
     ),
     83: _numbered(EventLevel.WARN, "siren", "Siren {label} low battery", ["trouble"]),
     84: _numbered(
