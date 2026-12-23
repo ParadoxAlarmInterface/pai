@@ -419,10 +419,15 @@ class PanelDGP848(PanelBase):
         if "partition_status" not in result:
             return
 
-        partitions = {
-            key: self._partition_state(value)
-            for key, value in result["partition_status"].items()
-        }
+        # NE96 polls partitions in two pages; merge each page into the cached
+        # state before comparing so unchanged pages do not log repeatedly.
+        partitions = dict(self._last_partitions or {})
+        partitions.update(
+            {
+                key: self._partition_state(value)
+                for key, value in result["partition_status"].items()
+            }
+        )
         if partitions != self._last_partitions:
             logger.info("Digiplex: partitions %s", partitions)
             self._last_partitions = partitions
@@ -455,15 +460,13 @@ class PanelDGP848(PanelBase):
             return True
         if not self._is_ne:
             return False
+        if partitions == bytes(4):
+            return True
 
-        # NE96: all zero, or a leading prefix of the requested partition
-        # bytes followed by zeros.
-        for length in range(4):
-            if partitions[:length] == request[2 : 2 + length] and partitions[
-                length:
-            ] == bytes(4 - length):
-                return True
-        return False
+        # Recorded DISARM ALL partial echo: request 66 66 66 66 -> 66 66 00 00.
+        # Keep this exact so a delayed echo of another partition selection is
+        # not taken as an acknowledgement.
+        return request[2:6] == b"\x66\x66\x66\x66" and partitions == b"\x66\x66\x00\x00"
 
     async def control_partitions(self, partitions: list, command: str) -> bool:
         """Arm/disarm partitions via the MONITOR (0x40) frame.

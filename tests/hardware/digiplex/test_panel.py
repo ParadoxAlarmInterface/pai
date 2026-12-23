@@ -249,6 +249,41 @@ async def test_ne96_rejects_stale_partial_echo():
     assert not accepts(stale)
 
 
+async def test_ne96_rejects_partial_echo_for_other_selection():
+    """P1+P3 disarm (60 60 00 00) must not accept a delayed P1-only echo."""
+    from paradox.hardware.digiplex import parsers
+
+    panel = _ne96_panel()
+    panel.core.send_wait = AsyncMock(return_value=None)
+    await panel.control_partitions([1, 3], "disarm")
+    accepts = panel.core.send_wait.await_args.kwargs["reply_expected"]
+
+    stale = parsers.PerformPartitionAction.parse(
+        bytes.fromhex("42 00 60 00 00 00 " + "00 " * 30 + "a2")
+    )
+    assert not accepts(stale)
+
+
+def test_partition_change_log_merges_pages(caplog):
+    panel = _ne96_panel()
+    page1 = {"partition_status": {i: {"arm": False} for i in range(1, 6)}}
+    page2 = {"partition_status": {i: {"arm": False} for i in range(6, 9)}}
+
+    with caplog.at_level(logging.INFO):
+        panel._log_partition_changes(page1)
+        panel._log_partition_changes(page2)
+        initial = [r for r in caplog.records if "Digiplex: partitions" in r.message]
+        assert len(initial) == 2
+
+        for _ in range(2):
+            panel._log_partition_changes(page1)
+            panel._log_partition_changes(page2)
+
+        messages = [r for r in caplog.records if "Digiplex: partitions" in r.message]
+
+    assert len(messages) == 2
+
+
 async def test_ne96_accepts_partition_six_command(caplog):
     panel = _ne96_panel()
     panel.core.send_wait = AsyncMock(return_value=None)
