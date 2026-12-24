@@ -161,6 +161,7 @@ class Config:
         ),  # Interval for republishing all data
         "MQTT_HOMEASSISTANT_AUTODISCOVERY_ENABLE": False,
         "MQTT_HOMEASSISTANT_CODE": (None, [str, type(None)]),
+        "MQTT_HOMEASSISTANT_CHILD_DEVICES": True,  # Publish zones as child devices of the panel. Requires Home Assistant 2026.11+, set to False for older versions
         "MQTT_HOMEASSISTANT_ENTITY_PREFIX": "",  # If you want to prefix all entities you can use: "Paradox {serial_number} ", placeholders "serial_number" and "model" are supported. Default: "" - no prefix
         # MQTT Topics
         "MQTT_BASE_TOPIC": "paradox",  # Root of all topics

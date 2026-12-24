@@ -161,6 +161,25 @@ def test_zone_bypass_switch_serialize(mqtt_entity_factory):
     assert sensor.configuration_topic == "homeassistant/switch/1234abcd/zone_zone_1_bypassed/config"
 
 
+def test_zone_via_device_serialize(mqtt_entity_factory, monkeypatch):
+    # With child devices disabled (Home Assistant before 2026.11), a zone is a
+    # separate device linked to the panel with via_device.
+    monkeypatch.setattr(cfg, "MQTT_HOMEASSISTANT_CHILD_DEVICES", False)
+
+    binary_sensor = mqtt_entity_factory.make_zone_status_binary_sensor({"key": "Zone_1", "label": "Zone 1"}, "open")
+    bypass_switch = mqtt_entity_factory.make_zone_bypass_switch({"key": "Zone_1", "label": "Zone 1"})
+
+    expected_device = {
+        'identifiers': ['Paradox_1234abcd_zone_Zone_1'],
+        'manufacturer': 'Paradox',
+        'model': 'Zone',
+        'name': 'Zone 1',
+        'via_device': 'Paradox_1234abcd'
+    }
+    assert _serialize_deserialize(binary_sensor)['device'] == expected_device
+    assert _serialize_deserialize(bypass_switch)['device'] == expected_device
+
+
 def _serialize_deserialize(entity):
     return json.loads(json.dumps(entity, cls=SerializableToJSONEncoder))
 
@@ -181,13 +200,15 @@ def _get_expected_device_block():
 
 
 def _get_expected_zone_device_block():
-    return {
+    # A zone is a child device of the panel: the panel device block carries the
+    # zone in its child_device mapping.
+    return dict(
+        _get_expected_device_block(),
+        child_device={
             'identifiers': ['Paradox_1234abcd_zone_Zone_1'],
-            'manufacturer': 'Paradox',
-            'model': 'Zone',
             'name': 'Zone 1',
-            'via_device': 'Paradox_1234abcd'
-        }
+        },
+    )
 
 
 def test_device_model_is_sanitized_for_discovery_payload():
