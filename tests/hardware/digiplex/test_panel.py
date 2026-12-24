@@ -10,6 +10,10 @@ import pytest
 from paradox.config import config as cfg
 from paradox.data.memory_storage import MemoryStorage
 from paradox.hardware.digiplex.panel import ZONE_LABELS_BASE, PanelDGP848
+from paradox.hardware.digiplex.property import (
+    NE96_RAMDataParserMap,
+    RAMDataParserMap,
+)
 
 
 def _labels(names: dict) -> dict:
@@ -38,6 +42,16 @@ def _panel(labels: dict) -> PanelDGP848:
     return panel
 
 
+def _ne96_panel(labels: dict | None = None) -> PanelDGP848:
+    response = Container(
+        fields=Container(value=Container(product_id="DIGIPLEX_NE"), data=b"")
+    )
+    memory = _labels(labels or {})
+    panel = PanelDGP848(MagicMock(), response)
+    panel._read_eeprom = AsyncMock(side_effect=lambda address, count: memory[address])
+    return panel
+
+
 @pytest.fixture(autouse=True)
 def config(monkeypatch):
     monkeypatch.setattr(cfg, "LIMITS", {})
@@ -45,9 +59,7 @@ def config(monkeypatch):
 
 
 async def test_all_zones_are_published_with_fallback_labels():
-    zones = (await _panel({1: b"fasado\x00durys", 2: b"virtuve"}).load_labels())[
-        "zone"
-    ]
+    zones = (await _panel({1: b"fasado\x00durys", 2: b"virtuve"}).load_labels())["zone"]
 
     assert sorted(zones) == list(range(1, 49))
     assert zones[1]["label"] == "fasado durys"
@@ -150,7 +162,138 @@ def test_ne96_warns_about_unsupported_zones(caplog):
     with caplog.at_level(logging.WARNING):
         PanelDGP848(MagicMock(), response)
 
-    assert "only zones 1-48 and partitions 1-2 are supported" in caplog.text
+    assert "partitions 1-8 are supported" in caplog.text
+    assert "zones 49-96 are not known" in caplog.text
+
+
+def test_dgp848_keeps_two_partitions_and_old_status_page():
+    panel = PanelDGP848(MagicMock())
+
+    assert panel._partition_count == 2
+    assert panel.status_request_addresses == [0x8153, 0x8185, 0x800B]
+
+
+def test_ne96_reads_two_partition_pages():
+    panel = _ne96_panel()
+
+    assert panel._partition_count == 8
+    assert panel.status_request_addresses == [0x8153, 0x81C0, 0x81DE, 0x800B]
+
+
+def test_ne96_uses_ne96_voltage_map():
+    assert _ne96_panel()._parser_map is NE96_RAMDataParserMap
+    assert PanelDGP848(MagicMock())._parser_map is RAMDataParserMap
+
+
+async def test_ne96_publishes_eight_partitions():
+    partitions = (await _ne96_panel().load_labels())["partition"]
+
+    assert sorted(partitions) == list(range(1, 9))
+    assert partitions[8]["label"] == "Partition 8"
+
+
+async def test_ne96_accepts_generic_monitor_ack():
+    from paradox.hardware.digiplex import parsers
+
+    panel = _ne96_panel()
+    panel.core.send_wait = AsyncMock(return_value=None)
+    await panel.control_partitions([6], "arm")
+    accepts = panel.core.send_wait.await_args.kwargs["reply_expected"]
+
+    generic_ack = parsers.PerformPartitionAction.parse(
+        bytes.fromhex("42 " + "00 " * 35 + "42")
+    )
+    assert accepts(generic_ack)
+
+
+async def test_dgp848_rejects_generic_zero_monitor_ack():
+    from paradox.hardware.digiplex import parsers
+
+    panel = _panel({})
+    panel.core.send_wait = AsyncMock(return_value=None)
+    await panel.control_partitions([1], "arm")
+    accepts = panel.core.send_wait.await_args.kwargs["reply_expected"]
+
+    generic_ack = parsers.PerformPartitionAction.parse(
+        bytes.fromhex("42 " + "00 " * 35 + "42")
+    )
+    assert not accepts(generic_ack)
+
+
+async def test_ne96_accepts_partial_monitor_echo():
+    """DISARM ALL is answered with 66 66 00 00 instead of 66 66 66 66."""
+    from paradox.hardware.digiplex import parsers
+
+    panel = _ne96_panel()
+    panel.core.send_wait = AsyncMock(return_value=None)
+    await panel.control_partitions(list(range(1, 9)), "disarm")
+    accepts = panel.core.send_wait.await_args.kwargs["reply_expected"]
+
+    partial = parsers.PerformPartitionAction.parse(
+        bytes.fromhex("42 00 66 66 00 00 " + "00 " * 30 + "0e")
+    )
+    assert accepts(partial)
+
+
+async def test_ne96_rejects_stale_partial_echo():
+    from paradox.hardware.digiplex import parsers
+
+    panel = _ne96_panel()
+    panel.core.send_wait = AsyncMock(return_value=None)
+    await panel.control_partitions(list(range(1, 9)), "disarm")
+    accepts = panel.core.send_wait.await_args.kwargs["reply_expected"]
+
+    stale = parsers.PerformPartitionAction.parse(
+        bytes.fromhex("42 00 60 00 00 00 " + "00 " * 30 + "a2")
+    )
+    assert not accepts(stale)
+
+
+async def test_ne96_rejects_partial_echo_for_other_selection():
+    """P1+P3 disarm (60 60 00 00) must not accept a delayed P1-only echo."""
+    from paradox.hardware.digiplex import parsers
+
+    panel = _ne96_panel()
+    panel.core.send_wait = AsyncMock(return_value=None)
+    await panel.control_partitions([1, 3], "disarm")
+    accepts = panel.core.send_wait.await_args.kwargs["reply_expected"]
+
+    stale = parsers.PerformPartitionAction.parse(
+        bytes.fromhex("42 00 60 00 00 00 " + "00 " * 30 + "a2")
+    )
+    assert not accepts(stale)
+
+
+def test_partition_change_log_merges_pages(caplog):
+    panel = _ne96_panel()
+    page1 = {"partition_status": {i: {"arm": False} for i in range(1, 6)}}
+    page2 = {"partition_status": {i: {"arm": False} for i in range(6, 9)}}
+
+    with caplog.at_level(logging.INFO):
+        panel._log_partition_changes(page1)
+        panel._log_partition_changes(page2)
+        initial = [r for r in caplog.records if "Digiplex: partitions" in r.message]
+        assert len(initial) == 2
+
+        for _ in range(2):
+            panel._log_partition_changes(page1)
+            panel._log_partition_changes(page2)
+
+        messages = [r for r in caplog.records if "Digiplex: partitions" in r.message]
+
+    assert len(messages) == 2
+
+
+async def test_ne96_accepts_partition_six_command(caplog):
+    panel = _ne96_panel()
+    panel.core.send_wait = AsyncMock(return_value=None)
+
+    with caplog.at_level(logging.WARNING):
+        assert await panel.control_partitions([6], "arm") is False
+
+    frame = panel.core.send_wait.await_args.kwargs["message"]
+    assert frame[4] == 0x02  # P6 nibble in the third P-pair byte
+    assert "Unsupported Digiplex partition selection" not in caplog.text
 
 
 async def test_fallback_key_never_duplicates_a_labelled_key():

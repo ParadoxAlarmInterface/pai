@@ -5,10 +5,11 @@ returns the flat status dict consumed by ``convert_raw_status()``:
 
     {"zone_open": {1: bool, ...}, "partition_status": {1: {...}}, "system": {...}}
 
-Memory map (verified live on a DGP-848, firmware build A095):
+Memory map:
     0x0153..0x0158  zone status 1-48 (bit0=LSB=zone 1, 1=open)
     0x0159..0x015E  tamper status 1-48
-    0x0195..0x019E  partition status 1-2, 5-byte blocks (see adapters.py)
+    0x0195..0x019E  DGP-848 partition status 1-2, 5-byte blocks
+    0x01C0..0x01EF  DGP-NE96 partition status 1-8, 6-byte blocks
     0x000C          PSU voltage
     0x000D          battery voltage
 """
@@ -19,6 +20,10 @@ from paradox.event import EventLevel
 
 from .adapters import (
     BATTERY_V_PER_STEP,
+    NE96_BATTERY_V_PER_STEP,
+    NE96_PARTITION_READS,
+    NE96_PARTITION_STRIDE,
+    NE96_PSU_V_PER_STEP,
     PSU_V_PER_STEP,
     PARTITION_COUNT,
     PARTITION_OFFSET,
@@ -52,6 +57,35 @@ RAMDataParserMap = {
         Padding(29),
     ),
 }
+
+# DGP-NE96 partition pages (see adapters.py). They are only requested by
+# panels whose product_id is DIGIPLEX_NE, so adding them here does not change
+# the DGP-848 poll.
+for _address, (_count, _first_index) in NE96_PARTITION_READS.items():
+    RAMDataParserMap[_address] = Struct(
+        "partition_status"
+        / partition_status(_count, NE96_PARTITION_STRIDE, _first_index),
+        Padding(32 - _count * NE96_PARTITION_STRIDE),
+    )
+
+# DGP-NE96 reports PSU and battery in the same 0x800B block, with its own
+# scales. Captured on the reporter's panel (issue #668): data 87 FC EC
+# -> PSU 13.69 V (0xFC * 0.05433), battery 13.32 V (0xEC * 0.05645);
+# WinLoad showed 13.7 V DC and 13.3 V battery. The DGP-848 divides these
+# registers differently, so it keeps its own map.
+NE96_RAMDataParserMap = dict(RAMDataParserMap)
+NE96_RAMDataParserMap[0x800B] = Struct(
+    Padding(1),
+    "system"
+    / Struct(
+        "power"
+        / Struct(
+            "psu" / VoltageAdapter(Byte, NE96_PSU_V_PER_STEP),
+            "battery" / VoltageAdapter(Byte, NE96_BATTERY_V_PER_STEP),
+        )
+    ),
+    Padding(29),
+)
 
 # Property changes -> synthesized events (see paradox.event.ChangeEvent).
 property_map = {
