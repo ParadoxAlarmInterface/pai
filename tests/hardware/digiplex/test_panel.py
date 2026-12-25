@@ -170,7 +170,7 @@ def test_dgp848_keeps_two_partitions_and_old_status_page():
     panel = PanelDGP848(MagicMock())
 
     assert panel._partition_count == 2
-    assert panel.status_request_addresses == [0x8153, 0x8185, 0x800B]
+    assert panel.status_request_addresses == [0x8153, 0x8185, 0x8144, 0x800B]
 
 
 def test_ne96_reads_two_partition_pages():
@@ -182,6 +182,7 @@ def test_ne96_reads_two_partition_pages():
         0x8148,
         0x81C0,
         0x81DE,
+        0x8120,
         0x800B,
     ]
 

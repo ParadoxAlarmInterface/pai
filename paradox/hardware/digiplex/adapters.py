@@ -31,6 +31,11 @@ DGP848_BATTERY_V_PER_STEP = 0.16482
 NE96_PSU_V_PER_STEP = 0.05433
 NE96_BATTERY_V_PER_STEP = 0.05645
 
+# AC voltage: 9 paired WinLoad readings on DGP-NE96 (raw 0x8139) match
+# round(raw * 0.088, 1); the same scale fits the DGP-848 0x0150 reading.
+# The exact coefficient and any averaging still need more samples.
+DIGIPLEX_AC_V_PER_STEP = 0.088
+
 
 class VoltageAdapter(Adapter):
     """Raw byte -> volts, using a per-register scale.
@@ -44,12 +49,13 @@ class VoltageAdapter(Adapter):
     impossible pair "PSU 24.2 V / battery 8.3 V".
     """
 
-    def __init__(self, subcon, step: float):
+    def __init__(self, subcon, step: float, precision: int = 2):
         super().__init__(subcon)
         self.step = step
+        self.precision = precision
 
     def _decode(self, obj, context, path):
-        return round(obj * self.step, 2)
+        return round(obj * self.step, self.precision)
 
     def _encode(self, obj, context, path):
         return int(round(obj / self.step))
