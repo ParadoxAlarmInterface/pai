@@ -1,7 +1,7 @@
-from binascii import hexlify
-import hashlib
-from collections import defaultdict
 import asyncio
+from binascii import hexlify
+from collections import defaultdict
+import hashlib
 import inspect
 import logging
 import time
@@ -16,15 +16,15 @@ from paradox.lib.utils import describe_connection
 
 from . import parsers
 from ..binary import BinaryPanel as PanelBase
-from .adapters import NE96_PARTITION_COUNT, PARTITION_COUNT
-from .property import NE96_RAMDataParserMap, RAMDataParserMap, property_map
+from .adapters import DGP848_PARTITION_COUNT, NE96_PARTITION_COUNT
+from .property import DGP848_RAMDataParserMap, NE96_RAMDataParserMap, property_map
 
 logger = logging.getLogger("PAI").getChild(__name__)
 
 DIGIPLEX_PRODUCTS = ("DIGIPLEX_v13", "DIGIPLEX_v2", "DIGIPLEX_NE")
 
 # How many bytes to request per status block (READ count, 1..32).
-STATUS_READ_LENGTHS = {
+DGP848_STATUS_READ_LENGTHS = {
     0x8153: 12,  # zones 1-48 + tamper 1-48
     0x8185: 32,  # 0x0185..0x01A4 (partition status blocks at 0x0195)
     0x800B: 3,  # PSU / battery voltages
@@ -42,13 +42,13 @@ NE96_STATUS_READ_LENGTHS = {
 }
 
 # Zones 1-48 (DGP-848).
-ZONES = 48
+DGP848_ZONES = 48
 # DGP-NE96: 96 zones, same bit layout as the 48-zone block.
 NE96_ZONES = 96
 
 # EEPROM: zone label table (16 byte slots, \0 separates words).
 # DGP-848 verified live on 2026-10-24: z.1='vaiku rytu lang.' ... z.48='gaisras'.
-ZONE_LABELS_BASE = 0x2000
+DGP848_ZONE_LABELS_BASE = 0x2000
 # DGP-NE96: 16-byte slots for zones 1-96 starting at 0x0430 (issue #668).
 NE96_ZONE_LABELS_BASE = 0x0430
 
@@ -103,16 +103,20 @@ class PanelDGP848(PanelBase):
         # Last published partition state, for change-only logging
         self._last_partitions: dict | None = None
 
-        self._is_ne = self.settings.get("product_id") == "DIGIPLEX_NE"
-        self._partition_count = NE96_PARTITION_COUNT if self._is_ne else PARTITION_COUNT
-        self._zone_count = NE96_ZONES if self._is_ne else ZONES
+        self._is_ne96 = self.settings.get("product_id") == "DIGIPLEX_NE"
+        self._partition_count = (
+            NE96_PARTITION_COUNT if self._is_ne96 else DGP848_PARTITION_COUNT
+        )
+        self._zone_count = NE96_ZONES if self._is_ne96 else DGP848_ZONES
         self._zone_labels_base = (
-            NE96_ZONE_LABELS_BASE if self._is_ne else ZONE_LABELS_BASE
+            NE96_ZONE_LABELS_BASE if self._is_ne96 else DGP848_ZONE_LABELS_BASE
         )
         self._status_read_lengths = (
-            NE96_STATUS_READ_LENGTHS if self._is_ne else STATUS_READ_LENGTHS
+            NE96_STATUS_READ_LENGTHS if self._is_ne96 else DGP848_STATUS_READ_LENGTHS
         )
-        self._parser_map = NE96_RAMDataParserMap if self._is_ne else RAMDataParserMap
+        self._parser_map = (
+            NE96_RAMDataParserMap if self._is_ne96 else DGP848_RAMDataParserMap
+        )
 
     @classmethod
     async def detect(cls, core):
@@ -463,7 +467,7 @@ class PanelDGP848(PanelBase):
         partitions = reply.fields.value.partitions
         if partitions == request[2:6]:
             return True
-        if not self._is_ne:
+        if not self._is_ne96:
             return False
         if partitions == bytes(4):
             return True

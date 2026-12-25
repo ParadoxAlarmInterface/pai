@@ -10,18 +10,18 @@ import pytest
 from paradox.config import config as cfg
 from paradox.data.memory_storage import MemoryStorage
 from paradox.hardware.digiplex.panel import (
+    DGP848_ZONE_LABELS_BASE,
     NE96_ZONE_LABELS_BASE,
     NE96_ZONES,
-    ZONE_LABELS_BASE,
     PanelDGP848,
 )
 from paradox.hardware.digiplex.property import (
+    DGP848_RAMDataParserMap,
     NE96_RAMDataParserMap,
-    RAMDataParserMap,
 )
 
 
-def _labels(names: dict, count: int = 48, base: int = ZONE_LABELS_BASE) -> dict:
+def _labels(names: dict, count: int = 48, base: int = DGP848_ZONE_LABELS_BASE) -> dict:
     """EEPROM label blocks (32 bytes = two zones) keyed by address."""
     raw = bytearray(count * 16)
     for zone, name in names.items():
@@ -188,7 +188,7 @@ def test_ne96_reads_two_partition_pages():
 
 def test_ne96_uses_ne96_voltage_map():
     assert _ne96_panel()._parser_map is NE96_RAMDataParserMap
-    assert PanelDGP848(MagicMock())._parser_map is RAMDataParserMap
+    assert PanelDGP848(MagicMock())._parser_map is DGP848_RAMDataParserMap
 
 
 async def test_ne96_publishes_eight_partitions():
@@ -383,7 +383,7 @@ async def test_eeprom_timeout_returns_empty_block(caplog):
     panel.core.send_wait = AsyncMock(side_effect=asyncio.TimeoutError)
 
     with caplog.at_level(logging.WARNING):
-        assert await panel._read_eeprom(ZONE_LABELS_BASE, 32) == b""
+        assert await panel._read_eeprom(DGP848_ZONE_LABELS_BASE, 32) == b""
 
     assert "EEPROM read at 0x2000 timed out" in caplog.text
 
@@ -399,7 +399,7 @@ async def test_unsupported_partition_selection_is_rejected(partitions):
 
 async def test_failed_label_read_keeps_published_labels():
     memory = _labels({1: b"fasado durys", 3: b"virtuve"})
-    memory[ZONE_LABELS_BASE] = b""  # zones 1-2 time out on reconnect
+    memory[DGP848_ZONE_LABELS_BASE] = b""  # zones 1-2 time out on reconnect
     core = MagicMock()
     core.storage = MemoryStorage()
     core.storage.get_container("zone").deep_merge(

@@ -1,6 +1,6 @@
 """Digiplex RAM block parsers and property -> event mapping.
 
-``RAMDataParserMap`` is keyed by the RAM address (``address | 0x8000``) and
+``DGP848_RAMDataParserMap`` is keyed by the RAM address (``address | 0x8000``) and
 returns the flat status dict consumed by ``convert_raw_status()``:
 
     {"zone_open": {1: bool, ...}, "partition_status": {1: {...}}, "system": {...}}
@@ -21,38 +21,34 @@ from construct import Byte, Padding, Struct
 from paradox.event import EventLevel
 
 from .adapters import (
-    BATTERY_V_PER_STEP,
+    DGP848_BATTERY_V_PER_STEP,
+    DGP848_PARTITION_COUNT,
+    DGP848_PARTITION_OFFSET,
+    DGP848_PARTITION_STRIDE,
+    DGP848_PSU_V_PER_STEP,
     NE96_BATTERY_V_PER_STEP,
     NE96_PARTITION_READS,
     NE96_PARTITION_STRIDE,
     NE96_PSU_V_PER_STEP,
-    PSU_V_PER_STEP,
-    PARTITION_COUNT,
-    PARTITION_OFFSET,
-    PARTITION_STRIDE,
-    partition_status,
     VoltageAdapter,
+    partition_status,
     zone_flags,
 )
 
-RAMDataParserMap = {
+DGP848_RAMDataParserMap = {
     0x8153: Struct(
         "zone_open" / zone_flags(48),
         "zone_tamper" / zone_flags(48),
         Padding(20),
     ),
-    0x813C: Struct(
-        "zone_open" / zone_flags(96),
-        Padding(20),
-    ),
-    0x8148: Struct(
-        "zone_tamper" / zone_flags(96),
-        Padding(20),
-    ),
     0x8185: Struct(
-        Padding(PARTITION_OFFSET),  # 0x0185..0x0194
-        "partition_status" / partition_status(PARTITION_COUNT),
-        Padding(32 - PARTITION_OFFSET - PARTITION_COUNT * PARTITION_STRIDE),
+        Padding(DGP848_PARTITION_OFFSET),  # 0x0185..0x0194
+        "partition_status" / partition_status(DGP848_PARTITION_COUNT),
+        Padding(
+            32
+            - DGP848_PARTITION_OFFSET
+            - DGP848_PARTITION_COUNT * DGP848_PARTITION_STRIDE
+        ),
     ),
     0x800B: Struct(
         Padding(1),  # 0x000B: unfiltered AC sample - intentionally unpublished
@@ -60,19 +56,28 @@ RAMDataParserMap = {
         / Struct(
             "power"
             / Struct(
-                "psu" / VoltageAdapter(Byte, PSU_V_PER_STEP),  # 0x000C
-                "battery" / VoltageAdapter(Byte, BATTERY_V_PER_STEP),  # 0x000D
+                "psu" / VoltageAdapter(Byte, DGP848_PSU_V_PER_STEP),  # 0x000C
+                "battery" / VoltageAdapter(Byte, DGP848_BATTERY_V_PER_STEP),  # 0x000D
             )
         ),
         Padding(29),
     ),
 }
 
-# DGP-NE96 partition pages (see adapters.py). They are only requested by
-# panels whose product_id is DIGIPLEX_NE, so adding them here does not change
-# the DGP-848 poll.
+# DGP-NE96 adds its own zone, partition and voltage parsers.
+NE96_RAMDataParserMap = dict(DGP848_RAMDataParserMap)
+NE96_RAMDataParserMap[0x813C] = Struct(
+    "zone_open" / zone_flags(96),
+    Padding(20),
+)
+NE96_RAMDataParserMap[0x8148] = Struct(
+    "zone_tamper" / zone_flags(96),
+    Padding(20),
+)
+
+# DGP-NE96 partition pages (see adapters.py).
 for _address, (_count, _first_index) in NE96_PARTITION_READS.items():
-    RAMDataParserMap[_address] = Struct(
+    NE96_RAMDataParserMap[_address] = Struct(
         "partition_status"
         / partition_status(_count, NE96_PARTITION_STRIDE, _first_index),
         Padding(32 - _count * NE96_PARTITION_STRIDE),
@@ -81,9 +86,7 @@ for _address, (_count, _first_index) in NE96_PARTITION_READS.items():
 # DGP-NE96 reports PSU and battery in the same 0x800B block, with its own
 # scales. Captured on the reporter's panel (issue #668): data 87 FC EC
 # -> PSU 13.69 V (0xFC * 0.05433), battery 13.32 V (0xEC * 0.05645);
-# WinLoad showed 13.7 V DC and 13.3 V battery. The DGP-848 divides these
-# registers differently, so it keeps its own map.
-NE96_RAMDataParserMap = dict(RAMDataParserMap)
+# WinLoad showed 13.7 V DC and 13.3 V battery.
 NE96_RAMDataParserMap[0x800B] = Struct(
     Padding(1),
     "system"
