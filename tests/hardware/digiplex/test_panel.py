@@ -9,20 +9,25 @@ import pytest
 
 from paradox.config import config as cfg
 from paradox.data.memory_storage import MemoryStorage
-from paradox.hardware.digiplex.panel import ZONE_LABELS_BASE, PanelDGP848
+from paradox.hardware.digiplex.panel import (
+    DGP848_ZONE_LABELS_BASE,
+    NE96_ZONE_LABELS_BASE,
+    NE96_ZONES,
+    PanelDGP848,
+)
 from paradox.hardware.digiplex.property import (
+    DGP848_RAMDataParserMap,
     NE96_RAMDataParserMap,
-    RAMDataParserMap,
 )
 
 
-def _labels(names: dict) -> dict:
+def _labels(names: dict, count: int = 48, base: int = DGP848_ZONE_LABELS_BASE) -> dict:
     """EEPROM label blocks (32 bytes = two zones) keyed by address."""
-    raw = bytearray(48 * 16)
+    raw = bytearray(count * 16)
     for zone, name in names.items():
         raw[(zone - 1) * 16 : (zone - 1) * 16 + len(name)] = name
     return {
-        ZONE_LABELS_BASE + offset: bytes(raw[offset : offset + 32])
+        base + offset: bytes(raw[offset : offset + 32])
         for offset in range(0, len(raw), 32)
     }
 
@@ -46,7 +51,7 @@ def _ne96_panel(labels: dict | None = None) -> PanelDGP848:
     response = Container(
         fields=Container(value=Container(product_id="DIGIPLEX_NE"), data=b"")
     )
-    memory = _labels(labels or {})
+    memory = _labels(labels or {}, count=NE96_ZONES, base=NE96_ZONE_LABELS_BASE)
     panel = PanelDGP848(MagicMock(), response)
     panel._read_eeprom = AsyncMock(side_effect=lambda address, count: memory[address])
     return panel
@@ -154,16 +159,11 @@ async def test_partition_limits_restrict_status(monkeypatch):
     assert status["partition_status"][2]["arm"] is True
 
 
-def test_ne96_warns_about_unsupported_zones(caplog):
-    response = Container(
-        fields=Container(value=Container(product_id="DIGIPLEX_NE"), data=b"")
-    )
+def test_ne96_uses_96_zone_map():
+    panel = _ne96_panel()
 
-    with caplog.at_level(logging.WARNING):
-        PanelDGP848(MagicMock(), response)
-
-    assert "partitions 1-8 are supported" in caplog.text
-    assert "zones 49-96 are not known" in caplog.text
+    assert panel._zone_count == NE96_ZONES
+    assert panel._zone_labels_base == NE96_ZONE_LABELS_BASE
 
 
 def test_dgp848_keeps_two_partitions_and_old_status_page():
@@ -177,19 +177,46 @@ def test_ne96_reads_two_partition_pages():
     panel = _ne96_panel()
 
     assert panel._partition_count == 8
-    assert panel.status_request_addresses == [0x8153, 0x81C0, 0x81DE, 0x800B]
+    assert panel.status_request_addresses == [
+        0x813C,
+        0x8148,
+        0x81C0,
+        0x81DE,
+        0x800B,
+    ]
 
 
 def test_ne96_uses_ne96_voltage_map():
     assert _ne96_panel()._parser_map is NE96_RAMDataParserMap
-    assert PanelDGP848(MagicMock())._parser_map is RAMDataParserMap
+    assert PanelDGP848(MagicMock())._parser_map is DGP848_RAMDataParserMap
 
 
 async def test_ne96_publishes_eight_partitions():
-    partitions = (await _ne96_panel().load_labels())["partition"]
+    labels = await _ne96_panel().load_labels()
 
-    assert sorted(partitions) == list(range(1, 9))
-    assert partitions[8]["label"] == "Partition 8"
+    assert sorted(labels["partition"]) == list(range(1, 9))
+    assert labels["partition"][8]["label"] == "Partition 8"
+    assert sorted(labels["zone"]) == list(range(1, 97))
+
+
+async def test_ne96_reads_upper_zone_labels():
+    labels = await _ne96_panel(
+        {
+            1: b"GARAGE PORTA",
+            50: b"5os EISODOS",
+            51: b"5os SALONI RADAR",
+            61: b"DOMA RADAR",
+            62: b"DOMA TARATSA",
+        }
+    ).load_labels()
+    zones = labels["zone"]
+
+    assert zones[1]["label"] == "GARAGE PORTA"
+    assert zones[50]["label"] == "5os EISODOS"
+    assert zones[51]["label"] == "5os SALONI RADAR"
+    assert zones[61]["label"] == "DOMA RADAR"
+    assert zones[62]["label"] == "DOMA TARATSA"
+    assert zones[96]["label"] == "Zone 96"
 
 
 async def test_ne96_accepts_generic_monitor_ack():
@@ -356,7 +383,7 @@ async def test_eeprom_timeout_returns_empty_block(caplog):
     panel.core.send_wait = AsyncMock(side_effect=asyncio.TimeoutError)
 
     with caplog.at_level(logging.WARNING):
-        assert await panel._read_eeprom(ZONE_LABELS_BASE, 32) == b""
+        assert await panel._read_eeprom(DGP848_ZONE_LABELS_BASE, 32) == b""
 
     assert "EEPROM read at 0x2000 timed out" in caplog.text
 
@@ -372,7 +399,7 @@ async def test_unsupported_partition_selection_is_rejected(partitions):
 
 async def test_failed_label_read_keeps_published_labels():
     memory = _labels({1: b"fasado durys", 3: b"virtuve"})
-    memory[ZONE_LABELS_BASE] = b""  # zones 1-2 time out on reconnect
+    memory[DGP848_ZONE_LABELS_BASE] = b""  # zones 1-2 time out on reconnect
     core = MagicMock()
     core.storage = MemoryStorage()
     core.storage.get_container("zone").deep_merge(

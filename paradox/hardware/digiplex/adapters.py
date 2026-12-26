@@ -2,8 +2,8 @@
 
 from construct import (
     Adapter,
-    BitStruct,
     BitsSwapped,
+    BitStruct,
     Bitwise,
     Computed,
     Flag,
@@ -22,8 +22,8 @@ def zone_flags(count: int):
 # Calibrated 2026-10-25 against a multimeter (see VoltageAdapter docstring):
 #   battery 13.68 V   -> raw 0x53 (83)   => 0.16482 V/step
 #   PSU     13.66 V   -> raw 0xF2 (242)  => 0.05645 V/step
-PSU_V_PER_STEP = 0.05645
-BATTERY_V_PER_STEP = 0.16482
+DGP848_PSU_V_PER_STEP = 0.05645
+DGP848_BATTERY_V_PER_STEP = 0.16482
 
 # DGP-NE96 calibrated against WinLoad (issue #668):
 #   PSU / DC 13.7 V -> raw 0xFC (252) => 0.05433 V/step
@@ -75,9 +75,9 @@ class VoltageAdapter(Adapter):
 # DGP-848: 5-byte blocks starting at RAM 0x0195 (see README.md), read as part
 # of the 32 byte block at 0x0185. Only partitions 1 and 2 are covered by our
 # captures, so only those two are decoded.
-PARTITION_OFFSET = 0x0195 - 0x0185  # 16
-PARTITION_STRIDE = 5
-PARTITION_COUNT = 2
+DGP848_PARTITION_OFFSET = 0x0195 - 0x0185  # 16
+DGP848_PARTITION_STRIDE = 5
+DGP848_PARTITION_COUNT = 2
 
 # DGP-NE96: 8 partitions, 6-byte blocks starting at RAM 0x01C0. A READ is
 # limited to 32 bytes, so two pages cover the range:
@@ -120,12 +120,9 @@ def _partition_block(stride: int, first_index: int):
     )
 
 
-Partition = _partition_block(PARTITION_STRIDE, 1)
-
-
 def partition_status(
     count: int,
-    stride: int = PARTITION_STRIDE,
+    stride: int = DGP848_PARTITION_STRIDE,
     first_index: int = 1,
 ):
     """``count`` partition blocks of ``stride`` bytes -> {partition: {...}}."""

@@ -30,18 +30,25 @@ The family differs from EVO in ways that make the generic panel code unusable:
 ## Memory map
 
 The DGP-848 entries were verified live on firmware build A095; the DGP-NE96
-partition map comes from the reporter's captures in issue #668.
+partition, zone and label maps come from the reporter's captures in issue #668.
 
 | Address | Meaning |
 |---|---|
-| `0x0153..0x0158` | zone status 1–48, bit 0 = zone 1, `1` = open |
-| `0x0159..0x015E` | tamper status 1–48, same bit layout |
+| `0x0153..0x0158` | DGP-848 zone status 1–48, bit 0 = zone 1, `1` = open |
+| `0x0159..0x015E` | DGP-848 tamper status 1–48, same bit layout |
+| `0x013C..0x0147` | DGP-NE96 zone status 1–96, same bit layout |
+| `0x0148..0x0153` | DGP-NE96 tamper status 1–96, same bit layout |
 | `0x0195..0x019E` | DGP-848 partition status 1–2, 5-byte blocks per partition (see below) |
 | `0x01C0..0x01EF` | DGP-NE96 partition status 1–8, 6-byte blocks per partition (see below) |
 | `0x000B` | unfiltered AC sample per poll — not a usable voltage, not published |
 | `0x000C` | PSU / AUX voltage |
 | `0x000D` | battery voltage |
-| `0x2000..` | zone labels, 16 bytes per zone, `\0` separates words |
+| `0x0430..0x0A2F` | DGP-NE96 zone labels 1–96, 16 bytes per zone |
+| `0x2000..0x22FF` | DGP-848 zone labels 1–48, 16 bytes per zone |
+
+Zone labels are 16-byte slots, `\0` or spaces separate words; trailing spaces
+are stripped. On the tested DGP-NE96 the label address is
+`0x0430 + (zone - 1) * 0x10`, so Z61 is at `0x07F0` (`DOMA RADAR`).
 
 Partition block layout (DGP-848: partition 1 at `0x0195`, partition 2 at
 `0x019A`, read with the 32 byte `READ 0x8185`; DGP-NE96: partition 1 at
@@ -116,14 +123,14 @@ with an **echo** of the frame; the DGP-NE96 answers with a generic
 
 ## Limitations (all measured, not assumed)
 
-- **Zones 1–48 only.** Partitions 1–2 are decoded on the DGP-848/48 (our
-  captures); the DGP-NE96 uses its own 6-byte map for partitions 1–8. Zones
-  49–96 are not mapped yet: on a DGP-NE96 a warning is logged at startup, and
-  zones or partitions beyond the supported range in `LIMITS` /
-  `DIGIPLEX_PARTITION_NAMES` are logged as unsupported instead of being
-  silently dropped.
+- **Zone and partition counts depend on the panel.** DGP-848/48: zones 1–48
+  (`0x8153`, labels `0x2000`) and partitions 1–2 (`0x8185`). DGP-NE96: zones
+  1–96 (`0x813C` open, `0x8148` tamper, labels `0x0430`) and partitions 1–8
+  (`0x81C0` / `0x81DE`). Zones or partitions beyond the supported range in
+  `LIMITS` / `DIGIPLEX_PARTITION_NAMES` are logged as unsupported instead of
+  being silently dropped.
 - **Which zones exist is not read from the panel.** The zone definition
-  layout in EEPROM is unknown, so all zones 1–48 are published unless
+  layout in EEPROM is unknown, so all zones in range are published unless
   `LIMITS["zone"]` restricts them. Unlabelled zones are named `Zone <n>`;
   their keys are allocated after the labelled zones, so they never change the
   key of a labelled zone. If a label block cannot be read on reconnect, the

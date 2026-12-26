@@ -1,7 +1,7 @@
-from binascii import hexlify
-import hashlib
-from collections import defaultdict
 import asyncio
+from binascii import hexlify
+from collections import defaultdict
+import hashlib
 import inspect
 import logging
 import time
@@ -16,35 +16,41 @@ from paradox.lib.utils import describe_connection
 
 from . import parsers
 from ..binary import BinaryPanel as PanelBase
-from .adapters import NE96_PARTITION_COUNT, PARTITION_COUNT
-from .property import NE96_RAMDataParserMap, RAMDataParserMap, property_map
+from .adapters import DGP848_PARTITION_COUNT, NE96_PARTITION_COUNT
+from .property import DGP848_RAMDataParserMap, NE96_RAMDataParserMap, property_map
 
 logger = logging.getLogger("PAI").getChild(__name__)
 
 DIGIPLEX_PRODUCTS = ("DIGIPLEX_v13", "DIGIPLEX_v2", "DIGIPLEX_NE")
 
 # How many bytes to request per status block (READ count, 1..32).
-STATUS_READ_LENGTHS = {
+DGP848_STATUS_READ_LENGTHS = {
     0x8153: 12,  # zones 1-48 + tamper 1-48
     0x8185: 32,  # 0x0185..0x01A4 (partition status blocks at 0x0195)
     0x800B: 3,  # PSU / battery voltages
 }
 
-# DGP-NE96: partitions 1-8 in 6-byte blocks starting at RAM 0x01C0. Two
-# 32-byte reads cover the range (see adapters.NE96_PARTITION_READS).
+# DGP-NE96: zones 1-96 use 12-byte bitmaps at 0x013C (open) and 0x0148
+# (tamper). Partitions 1-8 are 6-byte blocks at 0x01C0; two 32-byte reads
+# cover the range (see adapters.NE96_PARTITION_READS).
 NE96_STATUS_READ_LENGTHS = {
-    0x8153: 12,
+    0x813C: 12,  # zone open 1-96
+    0x8148: 12,  # zone tamper 1-96
     0x81C0: 32,  # P1-P5 (the last 2 bytes are the start of P6)
     0x81DE: 32,  # P6-P8
     0x800B: 3,
 }
 
-# Zones 1-48 (DGP-848). Where the NE96 keeps zones 49-96 is not known.
-ZONES = 48
+# Zones 1-48 (DGP-848).
+DGP848_ZONES = 48
+# DGP-NE96: 96 zones, same bit layout as the 48-zone block.
+NE96_ZONES = 96
 
 # EEPROM: zone label table (16 byte slots, \0 separates words).
-# Verified live on 2026-10-24: z.1='vaiku rytu lang.' ... z.48='gaisras'.
-ZONE_LABELS_BASE = 0x2000
+# DGP-848 verified live on 2026-10-24: z.1='vaiku rytu lang.' ... z.48='gaisras'.
+DGP848_ZONE_LABELS_BASE = 0x2000
+# DGP-NE96: 16-byte slots for zones 1-96 starting at 0x0430 (issue #668).
+NE96_ZONE_LABELS_BASE = 0x0430
 
 # The panel releases a stale PC session only after ~15-25 s of line silence.
 SESSION_RELEASE_SILENCE = 30
@@ -97,20 +103,20 @@ class PanelDGP848(PanelBase):
         # Last published partition state, for change-only logging
         self._last_partitions: dict | None = None
 
-        self._is_ne = self.settings.get("product_id") == "DIGIPLEX_NE"
-        self._partition_count = NE96_PARTITION_COUNT if self._is_ne else PARTITION_COUNT
-        self._status_read_lengths = (
-            NE96_STATUS_READ_LENGTHS if self._is_ne else STATUS_READ_LENGTHS
+        self._is_ne96 = self.settings.get("product_id") == "DIGIPLEX_NE"
+        self._partition_count = (
+            NE96_PARTITION_COUNT if self._is_ne96 else DGP848_PARTITION_COUNT
         )
-        self._parser_map = NE96_RAMDataParserMap if self._is_ne else RAMDataParserMap
-
-        if self._is_ne:
-            logger.warning(
-                "Digiplex NE: partitions 1-%d are supported; only zones 1-%d "
-                "are mapped, zones 49-96 are not known",
-                self._partition_count,
-                ZONES,
-            )
+        self._zone_count = NE96_ZONES if self._is_ne96 else DGP848_ZONES
+        self._zone_labels_base = (
+            NE96_ZONE_LABELS_BASE if self._is_ne96 else DGP848_ZONE_LABELS_BASE
+        )
+        self._status_read_lengths = (
+            NE96_STATUS_READ_LENGTHS if self._is_ne96 else DGP848_STATUS_READ_LENGTHS
+        )
+        self._parser_map = (
+            NE96_RAMDataParserMap if self._is_ne96 else DGP848_RAMDataParserMap
+        )
 
     @classmethod
     async def detect(cls, core):
@@ -263,34 +269,37 @@ class PanelDGP848(PanelBase):
         return {}
 
     async def load_labels(self) -> dict:
-        """Zone labels are read straight from EEPROM (verified live):
-        16 byte slots starting at 0x2000, \0 separates words (e.g.
-        'vaiku\\0pietu\\0lang'). Read in 32 byte blocks (two zones per block),
-        which proved the most reliable way (no timeouts during the EEPROM
-        dump).
+        """Zone labels are read straight from EEPROM: 16 byte slots, \0
+        separates words (e.g. 'vaiku\\0pietu\\0lang'). DGP-848 uses 0x2000
+        for zones 1-48; DGP-NE96 uses 0x0430 for zones 1-96. Read in 32 byte
+        blocks (two zones per block), which proved the most reliable way (no
+        timeouts during the EEPROM dump).
 
         The zone definition layout of this family is unknown, so which zones
-        are in use cannot be read from the panel: zones 1-48 are published
-        unless ``LIMITS["zone"]`` restricts them. Unlabelled zones get a
-        "Zone <n>" fallback; their keys are allocated after the labelled
+        are in use cannot be read from the panel: zones 1-<zone count> are
+        published unless ``LIMITS["zone"]`` restricts them. Unlabelled zones
+        get a "Zone <n>" fallback; their keys are allocated after the labelled
         zones, so a fallback never changes the key of a labelled zone.
-        Partitions 1-2 are published unless ``LIMITS["partition"]`` restricts
-        them; ``DIGIPLEX_PARTITION_NAMES`` only supplies their labels.
+        Partitions 1-<partition count> are published unless
+        ``LIMITS["partition"]`` restricts them; ``DIGIPLEX_PARTITION_NAMES``
+        only supplies their labels.
         """
         data = defaultdict(dict)
         raw = bytearray()
         failed = set()
-        for base in range(ZONE_LABELS_BASE, ZONE_LABELS_BASE + ZONES * 16, 32):
+        label_base = self._zone_labels_base
+        zone_count = self._zone_count
+        for base in range(label_base, label_base + zone_count * 16, 32):
             chunk = await self._read_eeprom(base, 32)
             if len(chunk) != 32:
-                first = (base - ZONE_LABELS_BASE) // 16 + 1
+                first = (base - label_base) // 16 + 1
                 failed.update((first, first + 1))
                 chunk = bytes(32)
             raw.extend(chunk)
 
         labels = {
             i: self.decode_label(bytes(raw[(i - 1) * 16 : i * 16])).strip()
-            for i in range(1, ZONES + 1)
+            for i in range(1, zone_count + 1)
         }
         # A failed read on reconnect keeps the zone already published (key
         # reserved first), so its MQTT topics do not change.
@@ -302,7 +311,7 @@ class PanelDGP848(PanelBase):
 
         # Keys are allocated over all zones (labelled first) before LIMITS is
         # applied, so neither fallbacks nor LIMITS change a labelled zone's key.
-        rest = [i for i in range(1, ZONES + 1) if i not in elements]
+        rest = [i for i in range(1, zone_count + 1) if i not in elements]
         named = [i for i in rest if labels[i]]
         unnamed = [i for i in rest if not labels[i]]
         for i in named + unnamed:
@@ -310,7 +319,7 @@ class PanelDGP848(PanelBase):
             elements[i]["label"] = labels[i] or f"Zone {i}"
         self._make_keys_unique(elements.values())
 
-        for i in self._selected("zone", ZONES):
+        for i in self._selected("zone", zone_count):
             data["zone"][i] = elements[i]
         self._zones = set(data["zone"])
 
@@ -458,7 +467,7 @@ class PanelDGP848(PanelBase):
         partitions = reply.fields.value.partitions
         if partitions == request[2:6]:
             return True
-        if not self._is_ne:
+        if not self._is_ne96:
             return False
         if partitions == bytes(4):
             return True

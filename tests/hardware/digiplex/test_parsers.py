@@ -9,7 +9,10 @@ regression fixtures: the driver must produce exactly these bytes.
 import pytest
 
 from paradox.hardware.digiplex import parsers
-from paradox.hardware.digiplex.property import NE96_RAMDataParserMap, RAMDataParserMap
+from paradox.hardware.digiplex.property import (
+    DGP848_RAMDataParserMap,
+    NE96_RAMDataParserMap,
+)
 
 # --- recorded frames -----------------------------------------------------
 
@@ -161,14 +164,37 @@ def test_parse_error_response():
 def test_zone_block_parser():
     """Live capture: zones all closed, no tamper."""
     data = bytes(12) + bytes(20)
-    parsed = RAMDataParserMap[0x8153].parse(data)
+    parsed = DGP848_RAMDataParserMap[0x8153].parse(data)
     assert not any(parsed.zone_open.values())
     assert not any(parsed.zone_tamper.values())
     assert len(parsed.zone_open) == 48
 
     data = bytes.fromhex("00 00 01 00 00 00") + bytes(6) + bytes(20)
-    parsed = RAMDataParserMap[0x8153].parse(data)
+    parsed = DGP848_RAMDataParserMap[0x8153].parse(data)
     assert parsed.zone_open[17] is True
+
+
+def test_ne96_zone_open_bitmap():
+    """Z51 open/close capture from issue #668 (0x813C, 12 bytes)."""
+    data = bytes.fromhex("00 00 60 00 00 12 0C 00 00 00 00 00") + bytes(20)
+
+    parsed = NE96_RAMDataParserMap[0x813C].parse(data)
+
+    assert len(parsed.zone_open) == 96
+    assert parsed.zone_open[51] is True
+
+
+def test_ne96_zone_tamper_bitmap():
+    """Z43 and Z61 tamper captures from issue #668 (0x8148, 12 bytes)."""
+    z61 = bytes.fromhex("00 00 00 00 00 00 00 10 00 00 00 00") + bytes(20)
+    z43 = bytes.fromhex("00 00 00 00 00 04 00 00 00 00 00 00") + bytes(20)
+
+    parsed61 = NE96_RAMDataParserMap[0x8148].parse(z61)
+    parsed43 = NE96_RAMDataParserMap[0x8148].parse(z43)
+
+    assert len(parsed61.zone_tamper) == 96
+    assert parsed61.zone_tamper[61] is True
+    assert parsed43.zone_tamper[43] is True
 
 
 def test_status_block_parser():
@@ -177,7 +203,7 @@ def test_status_block_parser():
     Calibrated against a multimeter (2026-10-25): battery 13.68 V (raw 0x53),
     PSU 13.66 V (raw 0xF2); AC shares the battery scale."""
     data = bytes.fromhex("86 F2 53") + bytes(29)
-    parsed = RAMDataParserMap[0x800B].parse(data)
+    parsed = DGP848_RAMDataParserMap[0x800B].parse(data)
     assert parsed.system.power.psu == 13.66
     assert parsed.system.power.battery == 13.68
     # 0x000B (AC sample) is intentionally not published: it is an unfiltered
@@ -226,26 +252,28 @@ def _partition_block(
     ],
 )
 def test_house_arm(house_arm, arm, perimetras):
-    parsed = RAMDataParserMap[0x8185].parse(_partition_block(house_arm=house_arm))
+    parsed = DGP848_RAMDataParserMap[0x8185].parse(
+        _partition_block(house_arm=house_arm)
+    )
     part = parsed.partition_status[1]
     assert part["arm"] is arm
     assert part["arm_stay"] is perimetras
 
 
 def test_garage_is_partition_two():
-    parsed = RAMDataParserMap[0x8185].parse(_partition_block(garage_arm=0x01))
+    parsed = DGP848_RAMDataParserMap[0x8185].parse(_partition_block(garage_arm=0x01))
     assert parsed.partition_status[1]["arm"] is False
     assert parsed.partition_status[2]["arm"] is True
 
 
 def test_partitions_are_independent():
-    parsed = RAMDataParserMap[0x8185].parse(
+    parsed = DGP848_RAMDataParserMap[0x8185].parse(
         _partition_block(house_arm=0x05, garage_arm=0x01)
     )
     assert parsed.partition_status[1]["arm"] is True
     assert parsed.partition_status[2]["arm"] is True
 
-    parsed = RAMDataParserMap[0x8185].parse(
+    parsed = DGP848_RAMDataParserMap[0x8185].parse(
         _partition_block(house_arm=0x00, garage_arm=0x01)
     )
     assert parsed.partition_status[1]["arm"] is False
@@ -261,19 +289,19 @@ def test_partitions_are_independent():
     ],
 )
 def test_alarm_flags(arm_byte, audible, silent):
-    parsed = RAMDataParserMap[0x8185].parse(_partition_block(house_arm=arm_byte))
+    parsed = DGP848_RAMDataParserMap[0x8185].parse(_partition_block(house_arm=arm_byte))
     part = parsed.partition_status[1]
     assert part["audible_alarm"] is audible
     assert part["silent_alarm"] is silent
 
 
 def test_exit_delay_flag():
-    parsed = RAMDataParserMap[0x8185].parse(
+    parsed = DGP848_RAMDataParserMap[0x8185].parse(
         _partition_block(house_arm=0x01, house_status=0x02)
     )
     assert parsed.partition_status[1]["exit_delay"] is True
 
-    parsed = RAMDataParserMap[0x8185].parse(
+    parsed = DGP848_RAMDataParserMap[0x8185].parse(
         _partition_block(house_arm=0x01, house_status=0x00)
     )
     assert parsed.partition_status[1]["exit_delay"] is False
@@ -292,7 +320,7 @@ def test_ne96_partition_page_p1_p5():
         [(0x00, 0x11), (0x00, 0x11), (0x00, 0x11), (0x05, 0x01), (0x00, 0x11)]
     )
 
-    parsed = RAMDataParserMap[0x81C0].parse(page)
+    parsed = NE96_RAMDataParserMap[0x81C0].parse(page)
 
     assert sorted(parsed.partition_status) == [1, 2, 3, 4, 5]
     p4 = parsed.partition_status[4]
@@ -303,7 +331,7 @@ def test_ne96_partition_page_p1_p5():
 def test_ne96_partition_page_p6_p8():
     page = _ne96_partition_page([(0x51, 0x11), (0x00, 0x11), (0x05, 0x05)])
 
-    parsed = RAMDataParserMap[0x81DE].parse(page)
+    parsed = NE96_RAMDataParserMap[0x81DE].parse(page)
 
     assert sorted(parsed.partition_status) == [6, 7, 8]
     p6 = parsed.partition_status[6]
@@ -333,7 +361,7 @@ def test_ne96_partition_states_from_issue668(arm_byte, status_byte, expected):
     """P4 sequences captured on the reporter's DGP-NE96 (issue #668)."""
     page = _ne96_partition_page([(arm_byte, status_byte)])
 
-    parsed = RAMDataParserMap[0x81DE].parse(page)
+    parsed = NE96_RAMDataParserMap[0x81DE].parse(page)
 
     part = parsed.partition_status[6]
     for key, value in expected.items():
@@ -382,12 +410,12 @@ def test_partition_action_command_map():
 
 def test_entry_delay_flag():
     """Bit2 of the status byte is the entry delay (keypad beeps, code needed)."""
-    parsed = RAMDataParserMap[0x8185].parse(
+    parsed = DGP848_RAMDataParserMap[0x8185].parse(
         _partition_block(house_arm=0x05, house_status=0x04)
     )
     assert parsed.partition_status[1]["entry_delay"] is True
 
-    parsed = RAMDataParserMap[0x8185].parse(
+    parsed = DGP848_RAMDataParserMap[0x8185].parse(
         _partition_block(house_arm=0x05, house_status=0x00)
     )
     assert parsed.partition_status[1]["entry_delay"] is False
