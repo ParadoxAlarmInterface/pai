@@ -27,6 +27,7 @@ DIGIPLEX_PRODUCTS = ("DIGIPLEX_v13", "DIGIPLEX_v2", "DIGIPLEX_NE")
 DGP848_STATUS_READ_LENGTHS = {
     0x8153: 12,  # zones 1-48 + tamper 1-48
     0x8185: 32,  # 0x0185..0x01A4 (partition status blocks at 0x0195)
+    0x8144: 32,  # system info; AC voltage at 0x0150
     0x800B: 3,  # PSU / battery voltages
 }
 
@@ -38,6 +39,7 @@ NE96_STATUS_READ_LENGTHS = {
     0x8148: 12,  # zone tamper 1-96
     0x81C0: 32,  # P1-P5 (the last 2 bytes are the start of P6)
     0x81DE: 32,  # P6-P8
+    0x8120: 32,  # AC voltage at 0x8139
     0x800B: 3,
 }
 
