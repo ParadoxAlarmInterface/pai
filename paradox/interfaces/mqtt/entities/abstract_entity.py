@@ -47,21 +47,35 @@ class AbstractEntity:
     def _hass_device(self):
         """Device block for the discovery payload.
 
-        Zones get their own device, linked to the panel with ``via_device`` so
-        Home Assistant nests them underneath it. Without this every zone sensor,
-        binary sensor and bypass switch lands on the panel device, which on a
-        large system is a flat list of hundreds of entities.
+        Zones get their own device, nested under the panel. Without this every
+        zone sensor, binary sensor and bypass switch lands on the panel device,
+        which on a large system is a flat list of hundreds of entities.
 
-        ``unique_id`` is deliberately untouched, so on an existing install the
-        entities are re-parented in place: entity ids, customisations and
-        history are all preserved.
+        By default a zone is a child device of the panel (Home Assistant
+        2026.11+): the panel device block carries a ``child_device`` mapping
+        with the zone. With ``MQTT_HOMEASSISTANT_CHILD_DEVICES`` off, for older
+        Home Assistant versions, the zone is a separate device linked to the
+        panel with ``via_device``.
+
+        ``unique_id`` and the zone identifier are deliberately untouched, so on
+        an existing install the entities are re-parented in place: device ids,
+        entity ids, customisations and history are all preserved.
         """
         if self.pai_entity_type != "zone":
             return self.device
 
+        zone_identifier = f"Paradox_{self.device.serial_number}_zone_{self.key}"
+        zone_name = self.label or to_label(self.key)
+
+        if cfg.MQTT_HOMEASSISTANT_CHILD_DEVICES:
+            return dict(
+                self.device.serialize(),
+                child_device=dict(identifiers=[zone_identifier], name=zone_name),
+            )
+
         return dict(
-            identifiers=[f"Paradox_{self.device.serial_number}_zone_{self.key}"],
-            name=self.label or to_label(self.key),
+            identifiers=[zone_identifier],
+            name=zone_name,
             manufacturer="Paradox",
             model="Zone",
             via_device=self.device.serialize()["identifiers"][0],
