@@ -37,6 +37,7 @@ class Panel_EVOBase(PanelBase):
     event_map = event_map
     property_map = property_map
     max_eeprom_response_data_length = 64
+    max_eeprom_write_data_length = 64
     status_request_addresses = parsers.RAMDataParserMap.keys()
 
     def __init__(
@@ -108,6 +109,41 @@ class Panel_EVOBase(PanelBase):
 
             file.write(data)
 
+    async def write_eeprom(self, address: int, data: bytes) -> bool:
+        """
+        Write panel settings and read them back.
+
+        This changes the panel's programming. A TimeoutError means that the
+        outcome is unknown: read the address before trying again.
+        :return: True when the panel confirmed the write and holds the data
+        """
+        if not 1 <= len(data) <= self.max_eeprom_write_data_length:
+            raise ValueError("EEPROM data length is out of range")
+        last = address + len(data) - 1
+        if address < 0 or last > 0x3FFFF or address >> 16 != last >> 16:
+            raise ValueError("EEPROM address is out of range")
+
+        reply = await self.core.send_wait(
+            parsers.WriteEEPROM,
+            dict(address=address, data=data),
+            reply_expected=lambda m: m.fields.value.po.command == 0x7
+            or (m.fields.value.po.command == 0x6 and m.fields.value.address == address),
+        )
+        if reply is None or reply.fields.value.po.command != 0x6:
+            logger.error("EEPROM write not confirmed: address %d", address)
+            return False
+
+        reply = await self.core.send_wait(
+            parsers.ReadEEPROM,
+            dict(address=address, length=len(data)),
+            reply_expected=lambda m: m.fields.value.po.command == 0x5
+            and m.fields.value.address == address,
+        )
+        if reply is None or reply.fields.value.data != data:
+            logger.error("EEPROM differs after write: address %d", address)
+            return False
+        return True
+
     def parse_message(
         self, message: bytes, direction="topanel"
     ) -> typing.Optional[Container]:
@@ -128,6 +164,8 @@ class Panel_EVOBase(PanelBase):
                     return parsers.SetTimeDate.parse(message)
                 elif message[0] == 0x40:
                     return parsers.PerformPartitionAction.parse(message)
+                elif message[0] >> 4 == 0x6:
+                    return parsers.WriteEEPROM.parse(message)
                 elif message[0] == 0xD0:
                     return parsers.PerformZoneAction.parse(message)
                 elif message[0] == 0xA4:
@@ -156,10 +194,8 @@ class Panel_EVOBase(PanelBase):
                 # elif message[0] >> 4 == 0x05 and message[2] < 0x80:
                 elif message[0] >> 4 == 0x5:
                     return parsers.ReadEEPROMResponse.parse(message)
-                # elif message[0] == 0x60 and message[2] < 0x80:
-                #     return WriteEEPROM.parse(message)
-                # elif message[0] >> 4 == 0x06 and message[2] < 0x80:
-                #     return WriteEEPROMResponse.parse(message)
+                elif message[0] >> 4 == 0x6:
+                    return parsers.WriteEEPROMResponse.parse(message)
                 elif message[0] >> 4 == 0xE:
                     if message[1] == 0xFF:
                         return parsers.LiveEvent.parse(message)

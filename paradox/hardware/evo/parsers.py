@@ -26,6 +26,7 @@ from construct import (
     Nibble,
     Padding,
     RawCopy,
+    Rebuild,
     Struct,
     Subconstruct,
     ValidationError,
@@ -663,6 +664,67 @@ ReadEEPROMResponse = Struct(
     "checksum" / PacketChecksum(Bytes(1)),
 )
 
+WriteEEPROM = Struct(
+    "fields"
+    / RawCopy(
+        EvoEEPROMAddressAdapter(
+            Struct(
+                "po"
+                / BitStruct(
+                    "command" / Const(0x6, Nibble),
+                    "block" / Default(Nibble, 0),
+                ),
+                "packet_length" / Rebuild(Int8ub, lambda x: len(x.data) + 7),
+                "control"
+                / BitStruct(
+                    "ram_access" / Default(Flag, False),
+                    "alarm_reporting_pending" / Default(Flag, False),
+                    "Winload_connected" / Default(Flag, False),
+                    "NeWare_connected" / Default(Flag, False),
+                    "_not_used" / Default(BitsInteger(2), 0),
+                    "_eeprom_address_bits" / Default(BitsInteger(2), 0),
+                ),
+                "bus_address" / Default(Int8ub, 0x00),  # 00 - Panel, 01-FE - Modules
+                "address" / ExprSymmetricAdapter(Int16ub, obj_ & 0xFFFF),
+                "data" / Bytes(lambda x: x.packet_length - 7),  # up to 64 bytes
+            )
+        )
+    ),
+    "checksum" / PacketChecksum(Bytes(1)),
+)
+
+WriteEEPROMResponse = Struct(
+    "fields"
+    / RawCopy(
+        EvoEEPROMAddressAdapter(
+            Struct(
+                "po"
+                / BitStruct(
+                    "command" / Const(0x6, Nibble),
+                    "status"
+                    / Struct(
+                        "reserved" / Flag,
+                        "alarm_reporting_pending" / Flag,
+                        "Winload_connected" / Flag,
+                        "NeWare_connected" / Flag,
+                    ),
+                ),
+                "packet_length" / PacketLength(Int8ub),
+                "control"
+                / BitStruct(
+                    "ram_access" / Flag,
+                    "_not_used" / Padding(5),
+                    "_eeprom_address_bits"
+                    / BitsInteger(2),  # EEPROM address bit 17 and 16
+                ),
+                "bus_address" / Default(Int8ub, 0x00),  # 00 - Panel, 01-FE - Modules
+                "address" / ExprSymmetricAdapter(Int16ub, obj_ & 0xFFFF),
+            )
+        )
+    ),
+    "checksum" / PacketChecksum(Bytes(1)),
+)
+
 SetTimeDate = Struct(
     "fields"
     / RawCopy(
@@ -835,7 +897,8 @@ PerformModulePGMAction = Struct(
             "_not_used0" / Padding(1),
             "module_address" / Default(Int8ub, 0),
             "_not_used1" / Padding(2),
-            "pgm_commands" / Array(MODULE_PGM_PACKET_SLOTS, Default(_PGMCommandEnum, "release")),
+            "pgm_commands"
+            / Array(MODULE_PGM_PACKET_SLOTS, Default(_PGMCommandEnum, "release")),
             "_not_used2" / Padding(12),
         )
     ),
