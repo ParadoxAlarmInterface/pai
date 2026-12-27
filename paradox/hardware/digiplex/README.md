@@ -43,6 +43,8 @@ partition, zone and label maps come from the reporter's captures in issue #668.
 | `0x000B` | unfiltered AC sample per poll — not a usable voltage, not published |
 | `0x000C` | PSU / AUX voltage |
 | `0x000D` | battery voltage |
+| `0x0150` | DGP-848 AC voltage (inside the `0x8144` page) |
+| `0x8139` | DGP-NE96 AC voltage (inside the `0x8120` page) |
 | `0x0430..0x0A2F` | DGP-NE96 zone labels 1–96, 16 bytes per zone |
 | `0x2000..0x22FF` | DGP-848 zone labels 1–48, 16 bytes per zone |
 
@@ -93,10 +95,15 @@ A flat 0.1 V/step (the initial guess) produced the impossible pair
 
 DGP-NE96 uses its own scales in the same `0x800B` block: captured data
 `87 FC EC` gives PSU `13.69 V` (`0xFC × 0.05433`) and battery `13.32 V`
-(`0xEC × 0.05645`), matching WinLoad's 13.7 V DC and 13.3 V. The first byte
-(`0x87`) is the AC sample; its scale is not verified yet and it is not
-published. The `0x8144` system block is all zeros on the tested NE96, so it
-is not used.
+(`0xEC × 0.05645`), matching WinLoad's 13.7 V DC and 13.3 V. The `0x8144`
+block is all zeros on the tested NE96, so it is not used there.
+
+AC voltage is read from the DGP-848 `0x8144` page at `0x0150` and from the
+DGP-NE96 `0x8120` page at `0x8139`. Nine paired WinLoad readings on the NE96
+matched `round(raw * 0.088, 1)`; the DGP-848 raw `0xC0` also gives 16.9 V with
+the same scale. The exact coefficient and any averaging still need more
+samples, so AC is published at 0.1 V. The first byte of the NE96 `0x800B`
+block is not used.
 
 ## Partition commands (`MONITOR`, 0x40)
 

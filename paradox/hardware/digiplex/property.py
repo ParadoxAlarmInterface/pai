@@ -26,6 +26,7 @@ from .adapters import (
     DGP848_PARTITION_OFFSET,
     DGP848_PARTITION_STRIDE,
     DGP848_PSU_V_PER_STEP,
+    DIGIPLEX_AC_V_PER_STEP,
     NE96_BATTERY_V_PER_STEP,
     NE96_PARTITION_READS,
     NE96_PARTITION_STRIDE,
@@ -61,6 +62,15 @@ DGP848_RAMDataParserMap = {
             )
         ),
         Padding(29),
+    ),
+    0x8144: Struct(
+        Padding(12),  # 0x0144..0x014F: time and flags
+        "system"
+        / Struct(
+            "power"
+            / Struct("ac" / VoltageAdapter(Byte, DIGIPLEX_AC_V_PER_STEP, precision=1))
+        ),
+        Padding(19),  # 0x0151..0x0163: battery/DC tail is read from 0x800B
     ),
 }
 
@@ -98,6 +108,17 @@ NE96_RAMDataParserMap[0x800B] = Struct(
         )
     ),
     Padding(29),
+)
+
+# DGP-NE96 AC voltage at 0x8139 (inside the 0x8120 page).
+NE96_RAMDataParserMap[0x8120] = Struct(
+    Padding(0x19),  # 0x0120..0x0138
+    "system"
+    / Struct(
+        "power"
+        / Struct("ac" / VoltageAdapter(Byte, DIGIPLEX_AC_V_PER_STEP, precision=1))
+    ),
+    Padding(32 - 0x19 - 1),
 )
 
 # Property changes -> synthesized events (see paradox.event.ChangeEvent).

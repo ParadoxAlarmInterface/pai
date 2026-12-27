@@ -224,6 +224,18 @@ def test_ne96_voltage_scales():
     assert parsed.system.power.battery == 13.32
 
 
+def test_ac_voltage_parsers():
+    """DGP-848 0x0150 and DGP-NE96 0x8139 use the same AC scale."""
+    dgp_page = bytes(12) + bytes([0xC0]) + bytes(19)
+    ne_page = bytes(0x19) + bytes([0xC0]) + bytes(6)
+
+    assert DGP848_RAMDataParserMap[0x8144].parse(dgp_page).system.power.ac == 16.9
+    assert NE96_RAMDataParserMap[0x8120].parse(ne_page).system.power.ac == 16.9
+
+    ne_low = bytes(0x19) + bytes([0x16]) + bytes(6)
+    assert NE96_RAMDataParserMap[0x8120].parse(ne_low).system.power.ac == 1.9
+
+
 def _partition_block(
     house_arm: int = 0x00,
     house_status: int = 0x00,
