@@ -76,6 +76,14 @@ class InterfaceManager:
             except Exception:
                 logger.exception("Unable to start Pushover Interface")
 
+        if self.conf.WXPUSHER_ENABLE:
+            try:
+                from paradox.interfaces.text.wxpusher import WxPusherTextInterface
+
+                self.register(WxPusherTextInterface(self.alarm))
+            except Exception:
+                logger.exception("Unable to start WxPusher Interface")
+
         # Load IP Interface
         if self.conf.IP_INTERFACE_ENABLE:
             try:

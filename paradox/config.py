@@ -302,6 +302,21 @@ class Config:
             str,
             ["DEBUG", "INFO", "WARN", "ERROR", "CRITICAL"],
         ),
+        # WxPusher Simple Push
+        "WXPUSHER_ENABLE": False,
+        "WXPUSHER_SPT": "",
+        "WXPUSHER_IGNORE_EVENTS": [],
+        "WXPUSHER_ALLOW_EVENTS": [],
+        "WXPUSHER_EVENT_FILTERS": [
+            "live,alarm,-restore",
+            "trouble,-clock",
+            "live,tamper",
+        ],
+        "WXPUSHER_MIN_EVENT_LEVEL": (
+            "WARN",
+            str,
+            ["DEBUG", "INFO", "WARN", "ERROR", "CRITICAL"],
+        ),
         # Signal
         "SIGNAL_ENABLE": False,
         "SIGNAL_CONTACTS": [],  # Contacts that are allowed to control the panel and receive notifications through Signal
