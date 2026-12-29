@@ -257,6 +257,25 @@ import logging
 # ]
 #
 #
+### WxPusher Simple Push (outbound only, one recipient)
+# Generate a personal SPT in WxPusher. Keep it private, for example by setting
+# PAI_WXPUSHER_SPT in the environment. Enable the interface in this file.
+# Only the severity and a fixed reminder are sent. Check PAI for event details.
+# Delivery is best effort. Keep a separate emergency notification path.
+# New reminders are skipped for 5 minutes after HTTP 429 or for 5 seconds
+# after network failures, malformed replies or server errors.
+# WXPUSHER_ENABLE = False
+# WXPUSHER_SPT = ''
+# WXPUSHER_MIN_EVENT_LEVEL = 'WARN'  # also applies to inter-interface notifications
+# WXPUSHER_EVENT_FILTERS = [  # panel events only
+#     'live,alarm,-restore',
+#     'trouble,-clock',
+#     'live,tamper'
+# ]
+# To use the alternate live event filters, set WXPUSHER_EVENT_FILTERS = []
+# and configure WXPUSHER_ALLOW_EVENTS and WXPUSHER_IGNORE_EVENTS as above.
+#
+#
 ### Signal
 # SIGNAL_ENABLE = False
 # SIGNAL_CONTACTS = []                    # Contacts that are allowed to control the panel and receive notifications
