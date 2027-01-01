@@ -542,3 +542,20 @@ async def test_prt3_probe_bytes_without_binary_discovery(monkeypatch):
     monkeypatch.setattr(cfg, "CONNECTION_TYPE", "PRT3")
     connection = ScriptedPRT3({ord("R"): b"RA001DOOOOOO\r"})
     assert await run_session(connection) == [b"RA001\r".hex()]
+
+
+@pytest.mark.asyncio
+async def test_disconnect_clears_protocol_when_close_raises():
+    class DroppingDuringEnd(ScriptedBareIP):
+        async def end_session(self) -> None:
+            # Simulate an abrupt TCP reset arriving during disconnect teardown.
+            self._protocol.connection_lost(ConnectionResetError("peer reset"))
+
+    connection = DroppingDuringEnd(SP_REPLIES)
+    alarm = make_alarm(connection)
+    assert await alarm.connect()
+
+    await alarm.disconnect()
+
+    assert connection._protocol is None
+    assert not connection.connected

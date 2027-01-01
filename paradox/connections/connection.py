@@ -1,4 +1,5 @@
 from abc import abstractmethod
+import asyncio
 import logging
 from typing import Awaitable, Callable, Optional
 
@@ -76,7 +77,14 @@ class Connection(AsyncMessageManager, ConnectionHandler):
 
     async def close(self):
         if self._protocol:
-            await self._protocol.close()
+            try:
+                await self._protocol.close()
+            except asyncio.TimeoutError:
+                raise
+            except Exception:
+                self._protocol = None
+                self.connected = False
+                raise
             self._protocol = None
         self.connected = False
 

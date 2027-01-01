@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 import asyncio
 import logging
+import socket
 
 from construct import Container
 
@@ -17,6 +18,27 @@ from paradox.exceptions import PAICriticalException
 from paradox.lib.handlers import FutureHandler, HandlerRegistry
 
 logger = logging.getLogger("PAI").getChild(__name__)
+
+TCP_CONNECT_TIMEOUT = 10.0
+TCP_KEEPIDLE = 30
+TCP_KEEPINTVL = 10
+TCP_KEEPCNT = 3
+
+
+def _enable_tcp_keepalive(transport) -> None:
+    sock = transport.get_extra_info("socket") if transport is not None else None
+    if sock is None:
+        return
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        if hasattr(socket, "TCP_KEEPIDLE"):
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, TCP_KEEPIDLE)
+        if hasattr(socket, "TCP_KEEPINTVL"):
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, TCP_KEEPINTVL)
+        if hasattr(socket, "TCP_KEEPCNT"):
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, TCP_KEEPCNT)
+    except OSError:
+        logger.debug("Could not enable TCP keepalive on socket", exc_info=True)
 
 
 class MultiAttemptConnection(Connection):
@@ -63,9 +85,13 @@ class BareIPConnection(MultiAttemptConnection):
         self.port = port
 
     async def _try_connect(self):
-        _, self._protocol = await asyncio.get_running_loop().create_connection(
-            self._make_protocol, host=self.host, port=self.port
+        transport, self._protocol = await asyncio.wait_for(
+            asyncio.get_running_loop().create_connection(
+                self._make_protocol, host=self.host, port=self.port
+            ),
+            timeout=TCP_CONNECT_TIMEOUT,
         )
+        _enable_tcp_keepalive(transport)
 
         self.connected = True
 
@@ -131,9 +157,13 @@ class LocalIPConnection(IPConnectionWithEncryption):
         self.port = port
 
     async def _try_connect(self) -> None:
-        _, self._protocol = await asyncio.get_running_loop().create_connection(
-            self._make_protocol, host=self.host, port=self.port
+        transport, self._protocol = await asyncio.wait_for(
+            asyncio.get_running_loop().create_connection(
+                self._make_protocol, host=self.host, port=self.port
+            ),
+            timeout=TCP_CONNECT_TIMEOUT,
         )
+        _enable_tcp_keepalive(transport)
 
         await IPModuleConnectCommand(self).execute()
 
