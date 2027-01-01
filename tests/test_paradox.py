@@ -430,3 +430,43 @@ def test_delay_without_alarm_sets_transitional_state(mocker, delay, expected):
 
     partition = alarm.storage.get_container("partition")["area_1"]
     assert partition["current_state"] == expected
+
+
+@pytest.mark.asyncio
+async def test_unmatched_message_warns_for_binary_panel_not_prt3_event(
+    mocker, caplog
+):
+    import logging
+
+    from construct import Container
+
+    from paradox.hardware.prt3.parser import PRT3SystemEvent
+
+    class DummyConn(Connection):
+        async def connect(self):
+            return True
+
+    alarm = Paradox()
+    alarm._connection = DummyConn()
+    alarm._register_connection_handlers()
+    alarm.panel = create_panel(alarm, _start_communication_reply("SPECTRA_SP6000"))
+
+    unmatched = Container(
+        fields=Container(value=Container(po=Container(command=5), address=3))
+    )
+
+    with caplog.at_level(logging.WARNING, logger="PAI"):
+        await alarm.connection.handler_registry.handle(unmatched)
+
+    assert "No handler for message 5" in caplog.text
+
+    caplog.clear()
+    alarm.panel = PRT3Panel(alarm)
+    alarm.panel.handle_async_message = mocker.MagicMock()
+    prt3_event = PRT3SystemEvent(group=1, number=1, area=1)
+
+    with caplog.at_level(logging.WARNING, logger="PAI"):
+        await alarm.connection.handler_registry.handle(prt3_event)
+
+    alarm.panel.handle_async_message.assert_called_once_with(prt3_event)
+    assert "No handler for message" not in caplog.text

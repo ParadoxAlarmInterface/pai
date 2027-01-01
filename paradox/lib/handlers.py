@@ -43,7 +43,7 @@ class FutureHandler(Handler, asyncio.Future):
 
     def can_handle(self, data) -> bool:
         if self.done():
-            raise AlreadyHandledError()
+            return False
         if callable(self._check_fn):
             return self._check_fn(data)
         return True
@@ -56,11 +56,20 @@ class FutureHandler(Handler, asyncio.Future):
 
 class PersistentHandler(Handler):
     def __init__(
-        self, callback: Callable[[Any], Union[None, Awaitable[None]]], name=None
+        self,
+        callback: Callable[[Any], Union[None, Awaitable[None]]],
+        name=None,
+        check_fn: Optional[Callable[[Any], bool]] = None,
     ):
         super().__init__(name)
         self._handle = callback
+        self._check_fn = check_fn
         self.persistent = True
+
+    def can_handle(self, data) -> bool:
+        if callable(self._check_fn):
+            return self._check_fn(data)
+        return True
 
     async def __call__(self, data):
         result = self._handle(data)
@@ -88,10 +97,13 @@ class HandlerRegistry:
 
     def remove(self, handler: Handler):
         assert isinstance(handler, Handler)
-        self._handlers.remove(handler)
+        try:
+            self._handlers.remove(handler)
+        except ValueError:
+            pass
 
     def remove_by_name(self, name: str):
-        to_remove = filter(lambda x: x.name == name, self._handlers)
+        to_remove = [x for x in self._handlers if x.name == name]
         for handler in to_remove:
             self.remove(handler)
 
@@ -110,10 +122,12 @@ class HandlerRegistry:
         :return:
         """
         handled = False
-        for handler in self._handlers:
+        for handler in list(self._handlers):
             try:
                 if handler.can_handle(data):
                     handled = True
+                    if isinstance(handler, FutureHandler):
+                        self.remove(handler)
                     await handler(data)
             except AlreadyHandledError:
                 logger.warning("Already handled")

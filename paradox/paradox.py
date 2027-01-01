@@ -135,7 +135,12 @@ class Paradox:
         self.connection.register_handler(EventMessageHandler(self.handle_event_message))
         self.connection.register_handler(ErrorMessageHandler(self.handle_error_message))
 
-        self.connection.register_handler(PersistentHandler(self.handle_async_message))
+        self.connection.register_handler(
+            PersistentHandler(
+                self.handle_async_message,
+                check_fn=self._can_handle_async_message,
+            )
+        )
 
     def install_panel(self, panel: Panel):
         """Make ``panel`` decode incoming messages and set its framing."""
@@ -735,6 +740,9 @@ class Paradox:
                 raise AuthenticationFailed()
             elif "code lockout" in message:
                 raise CodeLockout()
+
+    def _can_handle_async_message(self, message) -> bool:
+        return self.panel is not None and self.panel.can_handle_async_message(message)
 
     def handle_async_message(self, message):
         if self.panel is not None:

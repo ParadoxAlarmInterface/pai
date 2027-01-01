@@ -154,6 +154,9 @@ class PRT3Panel(Panel):
             return None
         return parse_line(line)
 
+    def can_handle_async_message(self, message) -> bool:
+        return isinstance(message, PRT3SystemEvent)
+
     def handle_async_message(self, message):
         """Dispatch an async PRT3 system event into PAI's event pipeline."""
         if not isinstance(message, PRT3SystemEvent):
