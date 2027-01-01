@@ -1,6 +1,7 @@
 import asyncio
 import collections.abc
 from datetime import datetime
+import inspect
 import logging
 import time
 from typing import Callable, Optional
@@ -267,7 +268,18 @@ class Paradox:
             if self.run_state == RunState.RUN:
                 try:
                     await self.busy.acquire()
-                    result = await asyncio.gather(*self.panel.get_status_requests())
+                    requests = self.panel.get_status_requests()
+                    requests_iter = iter(requests)
+                    result = []
+                    try:
+                        for request in requests_iter:
+                            result.append(await request)
+                    except BaseException:
+                        if not inspect.isgenerator(requests):
+                            for unawaited in requests_iter:
+                                if inspect.iscoroutine(unawaited):
+                                    unawaited.close()
+                        raise
                     # replies are freshly parsed and discarded, safe to merge without copying
                     merged = deep_merge(
                         *result, extend_lists=True, initializer={}, copy=False
