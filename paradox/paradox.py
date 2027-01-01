@@ -779,7 +779,10 @@ class Paradox:
                 except Exception:
                     logger.exception("Error while ending the panel session")
                 finally:
-                    await self.connection.close()
+                    try:
+                        await self.connection.close()
+                    except Exception as e:
+                        logger.warning("Error while closing connection: %s", e)
                 logger.info("Disconnected from the Alarm Panel")
 
     async def pause(self):
