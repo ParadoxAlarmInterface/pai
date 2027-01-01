@@ -430,3 +430,31 @@ def test_delay_without_alarm_sets_transitional_state(mocker, delay, expected):
 
     partition = alarm.storage.get_container("partition")["area_1"]
     assert partition["current_state"] == expected
+
+
+@pytest.mark.asyncio
+async def test_loop_aborts_remaining_status_requests_on_timeout(monkeypatch, mocker):
+    from paradox.data.enums import RunState
+
+    monkeypatch.setattr(cfg, "KEEP_ALIVE_INTERVAL", 0)
+    alarm = Paradox()
+    alarm.run_state = RunState.RUN
+    alarm.disconnect = AsyncMock()
+
+    started = []
+
+    async def req(idx):
+        started.append(idx)
+        if idx == 0:
+            raise asyncio.TimeoutError()
+        return {"ok": idx}
+
+    panel = mocker.Mock(spec=Panel)
+    panel.get_status_requests.side_effect = lambda: (req(i) for i in range(4))
+    alarm.panel = panel
+
+    await alarm.loop()
+
+    # 4 failed cycles (> 3) trigger disconnect; each cycle stops at request 0.
+    assert started == [0, 0, 0, 0]
+    alarm.disconnect.assert_awaited_once()
