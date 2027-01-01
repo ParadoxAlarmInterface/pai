@@ -46,6 +46,10 @@ class Panel:
     def parse_message(self, message, direction="topanel") -> typing.Optional[Container]:
         raise NotImplementedError("override parse_message in a subclass")
 
+    def can_handle_async_message(self, message) -> bool:
+        """Whether ``handle_async_message`` accepts ``message``."""
+        return False
+
     def handle_async_message(self, message):
         """Handle protocol-specific unsolicited messages, if any."""
 
